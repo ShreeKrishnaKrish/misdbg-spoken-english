@@ -1,0 +1,23 @@
+node_modules/
+.next/
+out/
+dist/
+build/
+.cache/
+.vercel/
+.env
+.env.*
+!.env.example
+next-env.d.ts
+*.tsbuildinfo
+*-debug.log*
+*.log
+# Android signing material – never commit
+*.keystore
+*.jks
+android/app-release*
+android/*.aab
+android/*.apk
+# Student data exports – never commit
+exports/
+*.csv

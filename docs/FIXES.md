@@ -1,0 +1,59 @@
+# v1.1 — What changed and why
+
+## Made it run outside Figma (required for GitHub + Vercel)
+The original app depended on Figma Make's managed backend (`@payloadcms/figma`):
+database, file storage, secrets and sign-in all lived on Figma's platform, so the
+code alone could not run on Vercel.
+
+- Database → **PostgreSQL** (`@payloadcms/db-postgres`, Neon recommended) with a
+  committed migration in `src/migrations`, applied automatically on every Vercel build.
+- Video files → **private S3-compatible bucket** (Backblaze B2 or Cloudflare R2),
+  `src/lib/storage.ts`.
+- Removed Figma-only code: image loader, site-settings/custom-code injection,
+  `.figma` asset route, Figma SSO logout override, MCP plugin, unused
+  Media/Folders/Tags collections, preview-iframe settings in `next.config.ts`.
+- New **CSV student import** (`/staff` → Students), because the new database
+  starts empty.
+
+## Bugs fixed
+| # | Problem | Fix |
+| --- | --- | --- |
+| 1 | Videos were uploaded through the server. Vercel rejects request bodies over ~4.5 MB, so most uploads would fail | Browser uploads straight to private storage with a 10-minute signed link (`/student-upload/start` → upload → `/student-upload/finish`). The server re-checks file size, type and that the file sits in the student's own folder |
+| 2 | The school admin account could not sign in to `/staff` (only "staff users" were allowed) | `/staff` accepts admins and teacher accounts |
+| 3 | `Admins → Create New` always failed (`create: () => false`) | Admins can create admins |
+| 4 | Times and deadlines would show in UTC (5½ hours off) on Vercel | All dates formatted in Asia/Kolkata; deadlines saved as 11:59 pm IST |
+| 5 | "Due undefined" on assignments without a deadline | Deadline only shown when set |
+| 6 | "Record again" in My Videos (and the screen after uploading) could open a sentence from the wrong assignment | Practice screen tracks the chosen assignment |
+| 7 | Re-recording before review left the old video in the teacher's queue | Older pending takes become **Replaced**; teachers cannot review a replaced take |
+| 8 | Recording could fail on iPhone / older Android (no format check) | Picks a supported format, falls back safely, clear message if the camera API is missing |
+| 9 | Cookies used `SameSite=None; Partitioned` (a Figma preview workaround) | First-party `SameSite=Lax` cookies, `Secure` in production |
+| 10 | `.gitattributes` stored all PNG icons in Git LFS — icons break on GitHub/Vercel unless LFS is set up | Removed; icons are normal files |
+| 11 | Deleting a video record left the file in storage | File is deleted with the record |
+| 12 | Leftover demo text "Sample entry: no video in this demo" | Real message, plus an empty state on My Videos |
+| 13 | Version history was on for every collection, doubling database writes | Off for submissions, videos, accounts and assembly entries |
+| 14 | Service worker could be cached, delaying app updates | `/sw.js` served with `no-store`; basic security headers added |
+
+## v1.3 — Roll-number login (no student list needed)
+- Students log in with school + class + roll number (1–3 digits; "007" = "7").
+  A new roll number asks once for the student's name and registers them.
+- The school may still pre-fill classes from CSV (column **Roll Number**).
+- Videos are stored in a private folder per student:
+  `students/<branch>/<class>/roll-<n>-<id>/<assignment>/<sentence>/…`
+- Login attempt limit raised to 60 per 10 minutes per network, so a whole
+  class on the school Wi-Fi is not blocked.
+- Trade-off accepted by the school: without a password or pre-filled list, a
+  child could use a classmate's roll number. Teachers fix this in `/admin`.
+
+## Verified before hand-over
+TypeScript check clean; production build passes; migration applied to a real
+PostgreSQL database; automated browser test (24 checks) passed: first-admin
+creation, `/staff` login with the admin account, CSV import and re-import
+without duplicates, publishing an assignment, student login and session
+restore, recording with a camera, direct upload to S3-compatible storage,
+re-record → "Replaced", teacher playback and acceptance, class report and
+overview counts, and access checks (anonymous users get 403 on videos,
+students and submissions; invalid assignments are rejected).
+
+Not testable from the build environment: real phones (Android Chrome, iPhone
+Safari), Backblaze B2 / Cloudflare R2 specifically (tested with an S3-compatible stand-in), and
+the Play Store build. Test these during the closed-testing stage.
