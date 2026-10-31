@@ -19,6 +19,12 @@ export const Students: CollectionConfig = {
     // Stores the roll number (field name kept for database compatibility). Students register
     // themselves on first login with school + class + roll number; fix mistakes here.
     { name: 'admissionNumber', label: 'Roll number', type: 'text', required: true, index: true },
+    // A 4-digit code the student must enter together with their roll number to log in, so
+    // knowing a classmate's roll number alone is not enough to see their account. Generated
+    // automatically and shown once at registration (or in the Students import result); an
+    // admin can view or change it here if a student forgets it. Left blank only on records
+    // that existed before this field was added — fill one in so that student can log in.
+    { name: 'accessCode', label: 'Access code', type: 'text', unique: true, admin: { description: '4-digit code the student also needs to log in. Blank = that student cannot log in until one is set.' } },
     { name: 'branch', type: 'select', required: true, index: true, options: [{ label: 'Laxmipur', value: 'laxmipur' }, { label: 'BMP', value: 'bmp' }] },
     { name: 'className', label: 'Class', type: 'select', required: true, index: true, options: CLASS_OPTIONS.map(c => ({ label: c, value: c })) },
     { name: 'active', type: 'checkbox', defaultValue: true, admin: { description: 'Turn off to block this student from logging in.' } },

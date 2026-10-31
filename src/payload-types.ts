@@ -251,6 +251,10 @@ export interface Student {
   id: string;
   name: string;
   admissionNumber: string;
+  /**
+   * 4-digit code the student also needs to log in. Blank = that student cannot log in until one is set.
+   */
+  accessCode?: string | null;
   branch: 'laxmipur' | 'bmp';
   className:
     | 'Nursery'
@@ -647,6 +651,7 @@ export interface StaffUsersSelect<T extends boolean = true> {
 export interface StudentsSelect<T extends boolean = true> {
   name?: T;
   admissionNumber?: T;
+  accessCode?: T;
   branch?: T;
   className?: T;
   active?: T;

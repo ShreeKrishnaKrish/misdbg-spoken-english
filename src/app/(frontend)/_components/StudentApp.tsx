@@ -24,6 +24,10 @@ export default function StudentApp() {
   // True when this roll number is new in the class: the student types their name once.
   const [isNew, setIsNew] = useState(false)
   const [newName, setNewName] = useState('')
+  // The 4-digit code a returning student must also type in.
+  const [code, setCode] = useState('')
+  // Set right after registering: the code to show the student once, before they reach Home.
+  const [newCode, setNewCode] = useState('')
   const [cur, setCur] = useState(0)
   // Which assignment the practice screen is showing. Fixed: previously it always used the newest
   // open assignment, so "Record again" from My Videos opened the wrong sentence for older work.
@@ -88,7 +92,7 @@ export default function StudentApp() {
     const u = new SpeechSynthesisUtterance(t); u.lang = 'en-IN'; u.rate = 0.85
     speechSynthesis.cancel(); speechSynthesis.speak(u)
   }
-  const resetFound = () => { setFound([]); setPick(''); setErr(''); setIsNew(false) }
+  const resetFound = () => { setFound([]); setPick(''); setErr(''); setIsNew(false); setCode('') }
   const find = () => {
     if (!form.branch || !form.cls || !/^\d{1,3}$/.test(form.adm.trim())) return setErr('Please choose your school and class, then type your roll number (numbers only, e.g. 12).')
     setChecking(true); setErr('')
@@ -103,15 +107,17 @@ export default function StudentApp() {
     registerStudent({ branch: form.branch, className: form.cls, admissionNumber: form.adm.trim(), name: newName })
       .then(r => {
         if (!r.ok) return setErr(r.error)
-        setMe(r.student); setForm(f => ({ ...f, name: r.student.name, adm: '' })); setNewName(''); resetFound(); loadDash(); setScreen('home')
+        // Don't go to Home yet — show the new access code first; "Continue" below finishes sign-in.
+        setMe(r.student); setForm(f => ({ ...f, name: r.student.name, adm: '' })); setNewName(''); resetFound(); setNewCode(r.accessCode)
       })
       .catch(() => setErr('Could not reach the school server. Please try again.'))
       .finally(() => setChecking(false))
   }
   const login = () => {
     if (!pick) return setErr('Please tap your name.')
+    if (code.trim().replace(/\D/g, '').length < 1) return setErr('Please enter your 4-digit access code.')
     setChecking(true); setErr('')
-    confirmStudent({ branch: form.branch, className: form.cls, admissionNumber: form.adm, id: pick })
+    confirmStudent({ branch: form.branch, className: form.cls, admissionNumber: form.adm, id: pick, accessCode: code })
       .then(r => {
         if (!r.ok) return setErr(r.error)
         setMe(r.student); setForm(f => ({ ...f, name: r.student.name, adm: '' })); resetFound(); loadDash(); setScreen('home')
@@ -202,9 +208,17 @@ export default function StudentApp() {
             {footer}
           </div>}
 
-          {screen === 'login' && <div className="space-y-5">
+          {screen === 'login' && (newCode ? <div className="space-y-5">
             <Logo />
-            <div><h1 className="text-[1.75rem] font-extrabold text-navy">Student Login</h1><p className="text-sm text-muted">Three quick steps to start practising.</p></div>
+            <div className="space-y-3 rounded-3xl border-2 border-brand bg-brand/5 p-5 text-center">
+              <p className="text-xs font-bold uppercase tracking-wider text-brand">Your access code</p>
+              <p className="text-5xl font-black tracking-[0.25em] text-navy">{newCode}</p>
+              <p className="text-sm text-muted">Write this down somewhere safe, or tell your class teacher so it can be saved for you. Every time you log in, you will need your roll number <b>and</b> this code together.</p>
+            </div>
+            <Btn onClick={() => { setNewCode(''); loadDash(); setScreen('home') }} className="w-full">I've written it down — Continue →</Btn>
+          </div> : <div className="space-y-5">
+            <Logo />
+            <div><h1 className="text-[1.75rem] font-extrabold text-navy">Student Login</h1><p className="text-sm text-muted">Quick steps to start practising.</p></div>
             <div>{step(1, 'My school')}<div className="grid grid-cols-2 gap-2">{['Laxmipur', 'BMP'].map(b => <button key={b} className={chip(form.branch === b)} onClick={() => { setForm({ ...form, branch: b }); resetFound() }}>{b}</button>)}</div></div>
             <div>{step(2, 'My class')}<div className="grid grid-cols-4 gap-2">{CLASSES.map(c => <button key={c} className={chip(form.cls === c)} onClick={() => { setForm({ ...form, cls: c }); resetFound() }}>{c.replace('Class ', '')}</button>)}</div></div>
             {SECTIONS.length > 1 && <div>{step(0, 'My section')}<div className="grid grid-cols-4 gap-2">{SECTIONS.map(c => <button key={c} className={chip(form.section === c)} onClick={() => setForm({ ...form, section: c })}>{c}</button>)}</div></div>}
@@ -212,24 +226,31 @@ export default function StudentApp() {
               <input className={field} placeholder="Roll number, e.g. 12" inputMode="numeric" pattern="[0-9]*" maxLength={3} value={form.adm} onChange={e => { setForm({ ...form, adm: e.target.value.replace(/\D/g, '').slice(0, 3) }); if (found.length || isNew) resetFound() }} onKeyDown={e => e.key === 'Enter' && find()} /></div>
             {isNew && <div className="animate-[pop_.35s_ease-out_both] space-y-2 rounded-3xl border border-brand/20 bg-brand/5 p-4">
               <p className="text-xs font-bold uppercase tracking-wider text-brand">First time? Welcome!</p>
-              <p className="text-sm text-muted">Roll number {form.adm} in {form.cls} ({form.branch}) is new. Type your full name once — next time only the roll number is needed.</p>
+              <p className="text-sm text-muted">Roll number {form.adm} in {form.cls} ({form.branch}) is new. Type your full name once — you'll then be given a 4-digit access code to keep.</p>
               <input className={field} placeholder="Your full name" autoComplete="name" autoCapitalize="words" maxLength={60} value={newName} onChange={e => setNewName(e.target.value)} onKeyDown={e => e.key === 'Enter' && register()} />
               <p className="text-xs text-muted">Check your class and roll number carefully before you continue.</p>
             </div>}
-            {found.length > 0 && <div className="animate-[pop_.35s_ease-out_both] rounded-3xl border border-brand/20 bg-brand/5 p-4">
-              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-brand">{found.length === 1 ? 'Is this you?' : 'Tap your name'}</p>
-              <div className="space-y-2">{found.map(m => <button key={m.id} onClick={() => setPick(m.id)} className={`flex min-h-14 w-full items-center gap-3 rounded-2xl border px-3 text-left transition ${pick === m.id ? 'border-brand bg-white shadow-[0_3px_0_#2a5fd0]' : 'border-line bg-white'}`}>
-                <span className="grid size-10 place-items-center rounded-full bg-gradient-to-br from-brand to-cyan text-sm font-extrabold text-white">{m.display.split(' ').map(w => w[0]).join('').slice(0, 2)}</span>
-                <span className="flex-1 text-lg font-extrabold text-navy">{m.display}</span>
-                {pick === m.id && <span className="grid size-6 place-items-center rounded-full bg-brand text-white"><Icon d="M5 12l5 5 9-10" className="size-4" /></span>}</button>)}</div>
+            {found.length > 0 && <div className="animate-[pop_.35s_ease-out_both] space-y-3 rounded-3xl border border-brand/20 bg-brand/5 p-4">
+              <div>
+                <p className="mb-2 text-xs font-bold uppercase tracking-wider text-brand">{found.length === 1 ? 'Is this you?' : 'Tap your name'}</p>
+                <div className="space-y-2">{found.map(m => <button key={m.id} onClick={() => setPick(m.id)} className={`flex min-h-14 w-full items-center gap-3 rounded-2xl border px-3 text-left transition ${pick === m.id ? 'border-brand bg-white shadow-[0_3px_0_#2a5fd0]' : 'border-line bg-white'}`}>
+                  <span className="grid size-10 place-items-center rounded-full bg-gradient-to-br from-brand to-cyan text-sm font-extrabold text-white">{m.display.split(' ').map(w => w[0]).join('').slice(0, 2)}</span>
+                  <span className="flex-1 text-lg font-extrabold text-navy">{m.display}</span>
+                  {pick === m.id && <span className="grid size-6 place-items-center rounded-full bg-brand text-white"><Icon d="M5 12l5 5 9-10" className="size-4" /></span>}</button>)}</div>
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs font-bold uppercase tracking-wider text-brand">My access code</p>
+                <input className={field} placeholder="4-digit access code" inputMode="numeric" pattern="[0-9]*" maxLength={4} autoComplete="off" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 4))} onKeyDown={e => e.key === 'Enter' && login()} />
+                <p className="text-xs text-muted">The code you were given when you first registered. Ask your class teacher if you've forgotten it.</p>
+              </div>
             </div>}
             {err && <p role="alert" className="rounded-2xl border border-err/30 bg-err/10 p-3 text-sm text-err">{err}</p>}
-            {found.length ? <Btn onClick={login} disabled={checking || !pick} className="w-full">{checking ? 'Signing in…' : "Yes, that's me →"}</Btn>
+            {found.length ? <Btn onClick={login} disabled={checking || !pick || !code.trim()} className="w-full">{checking ? 'Signing in…' : "Yes, that's me →"}</Btn>
               : isNew ? <Btn onClick={register} disabled={checking || !newName.trim()} className="w-full">{checking ? 'Saving…' : 'Start practising →'}</Btn>
               : <Btn onClick={find} disabled={checking} className="w-full">{checking ? 'Finding you…' : 'Continue →'}</Btn>}
-            <p className="text-center text-xs text-muted">{found.length ? 'Not your name? Check your class and roll number. If someone else used your roll number, tell your class teacher.' : 'Use the roll number your class teacher gave you.'}</p>
+            <p className="text-center text-xs text-muted">{found.length ? 'Someone else\u2019s name, or forgotten your code? Tell your class teacher.' : 'Use the roll number your class teacher gave you.'}</p>
             {footer}
-          </div>}
+          </div>)}
 
           {screen === 'home' && <div className="space-y-5">
             <div className="flex items-center justify-between"><Logo /><div className="flex items-center gap-2">

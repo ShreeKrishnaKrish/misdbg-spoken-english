@@ -134,7 +134,9 @@ website sits next to the database.
    school admin email and a strong password. This is the main admin account.
 2. Open `https://<your-site>/staff` and sign in with the **same** email and password.
 3. Students register themselves on first login (school + class + roll number +
-   name). Importing a class list is optional (see below).
+   name) and are shown a 4-digit access code once, which they need together
+   with their roll number every later login. Importing a class list is
+   optional (see below); either way, every student ends up with their own code.
 4. Teachers: in `/admin` → **School access → Staff Users → Create New** give
    each teacher their own email and password. Teachers can use `/staff`
    but cannot open `/admin`.
@@ -148,7 +150,9 @@ child can register someone else's roll number first.
 - Use the school's Excel roster with the columns **Name, Roll Number, Branch,
   Class**, then **File → Save As → CSV**, and import it at `/staff` → **Students**.
 - Branch must be `Laxmipur` or `BMP`. Class can be `Class 6`, `6`, `VI`,
-  `Nursery`, `LKG` or `UKG`.
+  `Nursery`, `LKG` or `UKG`. Access codes are generated automatically and
+  shown in the import result for you to download and hand out privately —
+  there is no Access Code column to fill in.
 - Importing the same file again later updates classes (promotions) instead of
   creating duplicates. Rows with problems are listed so you can fix them.
 
@@ -219,8 +223,9 @@ without a new Play Store release.
      has none).
    - **Data safety:** see `android/README.md`.
    - **App access:** sign-in is required, so give Google a **test student**
-     (branch, class, roll number) — e.g. tell Google to use Laxmipur, Class 6,
-     roll number `999` and the name "Test Student" on first login.
+     (branch, class, roll number, access code) — e.g. tell Google to register
+     with Laxmipur, Class 6, roll number `999` and the name "Test Student" on
+     first login, and to use the access code the app then shows on screen.
 7. When testing is done, **Promote release → Production**. Google's review
    usually takes a few days.
 

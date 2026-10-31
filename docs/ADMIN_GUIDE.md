@@ -56,8 +56,12 @@ Each assignment in the list has these buttons:
 ## Students
 
 Students register themselves: on first login they choose school and class,
-type their roll number and their name. Fix a wrong name or roll number in
-`/admin` → Students.
+type their roll number and their name, and are shown a 4-digit **access
+code** once on screen. They need their roll number **and** that code
+together every later login, so a classmate who only knows the roll number
+cannot open their account. If a student forgets their code, open `/admin` →
+Students → their record → read or reset the **Access code** field, and tell
+them privately. Fix a wrong name or roll number there too.
 
 Optional — pre-fill a class from Excel:
 

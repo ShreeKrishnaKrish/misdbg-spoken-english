@@ -33,6 +33,22 @@ code alone could not run on Vercel.
 | 13 | Version history was on for every collection, doubling database writes | Off for submissions, videos, accounts and assembly entries |
 | 14 | Service worker could be cached, delaying app updates | `/sw.js` served with `no-store`; basic security headers added |
 
+## v1.5 — Access codes (roll number alone is no longer enough to log in)
+- Every student now also has a private 4-digit **access code**. Self-registration
+  shows it once on screen; CSV import generates one per new student and lists
+  them for the admin to download and hand out. A roll number by itself can no
+  longer open another student's account or see their videos/feedback.
+- New database column (`accessCode` on Students), added by migration
+  `20261031_034818_add_access_code`; existing records are unaffected (blank
+  until an admin sets one, same as any other field).
+- An admin can view or reset a student's code any time in `/admin` → Students.
+
+## v1.4 — Optional second lock on /admin
+- New: an `ADMIN_GATE_KEY` environment variable, unset by default. When set,
+  `/admin` and its API (`/api/*`) return "Not found" to everyone except a
+  browser that has visited `/admin?key=<the value>` once (sets a 180-day
+  cookie). `/staff` and the student app are unaffected.
+
 ## v1.3 — Roll-number login (no student list needed)
 - Students log in with school + class + roll number (1–3 digits; "007" = "7").
   A new roll number asks once for the student's name and registers them.

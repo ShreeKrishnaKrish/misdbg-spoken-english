@@ -120,6 +120,12 @@ function Dashboard() {
     const link = document.createElement('a'); link.href = url; link.download = 'students-template.csv'; link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
+  const downloadCodes = (codes: ImportResult['codes']) => {
+    const csv = ['Name,Roll Number,Branch,Class,Access Code', ...codes.map(c => `"${c.name.replace(/"/g, '""')}",${c.admissionNumber},${c.branch},"${c.className}",${c.accessCode}`)].join('\n')
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+    const link = document.createElement('a'); link.href = url; link.download = 'student-access-codes.csv'; link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
   const toggle = (list: string[], v: string) => list.includes(v) ? list.filter(x => x !== v) : [...list, v]
 
   const kpi: [string, number | undefined][] = [['Active students', stats?.students], ['Published', stats?.published], ['Videos submitted', stats?.videos], ['Awaiting review', stats?.awaiting], ['Accepted', stats?.accepted], ['Re-record', stats?.rerecord]]
@@ -205,11 +211,11 @@ function Dashboard() {
       {tab === 'Students' && <div className="grid gap-6 lg:grid-cols-2">
         <div className={`${panel} space-y-3`}>
           <p className="font-bold">Students</p>
-          <p className="text-sm text-muted">Students register themselves: on first login they choose school and class, type their roll number and their name. Fix a wrong name or roll number in <b>/admin → Students</b>.</p>
+          <p className="text-sm text-muted">Each student needs their roll number <b>and</b> a 4-digit access code to log in — a roll number alone is not enough, so a classmate can't open someone else's account. Students who register themselves (first login: school, class, roll number, name) are given a code on screen automatically. Fix a wrong name, roll number or code in <b>/admin → Students</b>.</p>
           <p className="pt-2 font-bold">Optional: add a whole class from Excel / CSV</p>
           <ol className="list-decimal space-y-1 pl-5 text-sm text-muted">
             <li>Keep four columns: <b>Name</b>, <b>Roll Number</b>, <b>Branch</b> (Laxmipur or BMP) and <b>Class</b> (Nursery, LKG, UKG, Class 1 … Class 10, or just 1–10).</li>
-            <li>Save it as <b>CSV</b> and choose the file below. Pre-filled students only need their roll number to log in, and no one else can take their roll number first.</li>
+            <li>Save it as <b>CSV</b> and choose the file below. Every student added this way gets their own access code too — shown below the import result, with a button to download and print them.</li>
           </ol>
           <div className="flex flex-wrap gap-2">
             <label className={`inline-flex min-h-12 cursor-pointer items-center rounded-2xl bg-gradient-to-b from-[#5a8ff9] to-brand px-5 font-bold text-white shadow-[0_4px_0_#2a5fd0] ${importing ? 'pointer-events-none opacity-40' : ''}`}>
@@ -225,6 +231,12 @@ function Dashboard() {
           {!imported ? <p className="text-muted">No import yet in this session. Active students right now: <b>{stats?.students ?? '…'}</b></p> : <>
             <div className="grid grid-cols-3 gap-2 text-center">{([['Added', imported.created, 'text-ok'], ['Updated', imported.updated, 'text-brand'], ['Unchanged', imported.unchanged, 'text-muted']] as const).map(([k, v, c]) => <div key={k} className="rounded-2xl bg-bg p-3"><div className={`text-2xl font-black ${c}`}>{v}</div><div className="text-xs text-muted">{k}</div></div>)}</div>
             {imported.errors.length > 0 && <div className="rounded-2xl bg-err/10 p-3 text-xs text-err"><p className="mb-1 font-bold">Rows skipped ({imported.errors.length}{imported.errors.length >= 50 ? '+' : ''}):</p><ul className="list-disc space-y-0.5 pl-4">{imported.errors.map(e => <li key={e}>{e}</li>)}</ul></div>}
+            {imported.codes.length > 0 && <div className="space-y-2 rounded-2xl bg-brand/5 p-3">
+              <div className="flex items-center justify-between gap-2"><p className="font-bold text-brand">Access codes for {imported.codes.length} new student{imported.codes.length === 1 ? '' : 's'}</p>
+                <Btn v="g" onClick={() => downloadCodes(imported.codes)}>Download as CSV</Btn></div>
+              <p className="text-xs text-muted">Each student needs their own code, together with their roll number, to log in. Give each one theirs privately — write it on a slip of paper or tell them one at a time, not displayed to the whole class.</p>
+              <div className="max-h-64 space-y-1 overflow-y-auto">{imported.codes.map(c => <div key={`${c.branch}-${c.className}-${c.admissionNumber}`} className="flex items-center justify-between rounded-xl bg-white px-3 py-2"><span>{c.name} <span className="text-muted">· {c.className} · Roll {c.admissionNumber}</span></span><span className="font-mono text-base font-black tracking-widest text-navy">{c.accessCode}</span></div>)}</div>
+            </div>}
           </>}
         </div>
       </div>}

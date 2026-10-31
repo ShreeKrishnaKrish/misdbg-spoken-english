@@ -2,8 +2,10 @@
 
 | Problem | Fix |
 | --- | --- |
-| Student sees someone else's name | Another child registered that roll number. Admin: `/admin` → Students → open that record → correct its roll number (or name). Then the real student logs in again |
+| Student forgot their access code | Admin: `/admin` → Students → open the student → read, or type a new, **Access code**. Tell the student privately, not in front of the class |
+| Student sees someone else's name | Another child registered that roll number before them. Admin: `/admin` → Students → open that record → correct its roll number (or name). Then the real student logs in again |
 | Student typed the wrong name at first login | Admin: `/admin` → Students → open the student → fix the name |
+| "No access code is set for this account yet" | A record from before this feature, or one added without the usual flow. Admin: `/admin` → Students → open the student → set a 4-digit **Access code**, then tell the student |
 | Logs in, then returns to the login screen | Open the app in its own browser tab or the installed app, not inside another page. Allow cookies for the site |
 | "Too many attempts" | Wait 10 minutes and try again |
 | Camera does not open | Allow camera and microphone permissions for the app or browser, then reopen it. Close other apps using the camera |
@@ -14,5 +16,6 @@
 | Assignment not showing | It may still be a draft, closed, or set for a different class. Check under Assignments in `/staff` |
 | No notification | Notifications appear inside the app when it is opened. Pull down or reopen the app |
 | Admin password forgotten | See [SETUP.md](SETUP.md#forgot-a-password) |
+| `/admin` shows "Not found" | You've set `ADMIN_GATE_KEY` — visit `/admin?key=<the value>` once in that browser first (see SETUP.md) |
 | Website shows an error after deploy | Vercel → Deployments → open the build log. Most often a missing `PAYLOAD_SECRET` or database variable |
 | Play Store app shows a browser bar | Set `ANDROID_CERT_SHA256` in Vercel and Redeploy (DEPLOY guide, Step 8) |
