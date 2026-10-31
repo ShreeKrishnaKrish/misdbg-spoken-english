@@ -109,11 +109,29 @@ function Dashboard() {
   const importCsv = async (file?: File) => {
     if (!file) return
     setImporting(true); setImported(null); setMsg(null)
+    // A full school's list is sent to the server in small pieces, one request at a time, so no
+    // single request runs too long. Each piece that succeeds is saved for good straight away, so
+    // if something interrupts the process partway, nothing already done is lost — choosing the
+    // same file again simply carries on from there (already-added students are recognised and skipped).
+    const text = await file.text()
+    const total: ImportResult = { created: 0, updated: 0, unchanged: 0, errors: [], codes: [] }
+    let offset = 0
     try {
-      const g = guard(await importStudents(await file.text()))
-      if (g) { setImported(g.result); setMsg({ ok: true, text: `Import finished: ${g.result.created} added, ${g.result.updated} updated, ${g.result.unchanged} already up to date.` }); loadOverview() }
-    } catch { setMsg({ ok: false, text: 'Import failed. Check your internet connection and try again.' }) }
-    finally { setImporting(false) }
+      for (;;) {
+        const g = guard(await importStudents(text, offset))
+        if (!g) return
+        total.created += g.result.created; total.updated += g.result.updated; total.unchanged += g.result.unchanged
+        total.errors.push(...g.result.errors); total.codes.push(...g.result.codes)
+        setImported({ ...total })
+        const soFar = Math.min(g.nextOffset, g.totalRows)
+        setMsg({ ok: true, text: g.done ? `Import finished: ${total.created} added, ${total.updated} updated, ${total.unchanged} already up to date.` : `Importing… ${soFar} of ${g.totalRows} checked so far (${total.created} added).` })
+        if (g.done) { loadOverview(); break }
+        offset = g.nextOffset
+      }
+    } catch {
+      setMsg({ ok: false, text: `Paused after a connection problem — ${total.created} added, ${total.updated} updated so far. Choose the same file again to continue from where it left off (already-added students won't be repeated).` })
+      loadOverview()
+    } finally { setImporting(false) }
   }
   const downloadTemplate = () => {
     const url = URL.createObjectURL(new Blob([CSV_TEMPLATE], { type: 'text/csv' }))

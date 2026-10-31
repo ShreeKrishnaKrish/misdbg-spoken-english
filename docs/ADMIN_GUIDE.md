@@ -69,8 +69,12 @@ Optional — pre-fill a class from Excel:
    (optional **Active** column: "No" switches a student off).
 2. Save it as **CSV** and click **Choose CSV file**. **Download template**
    gives an example file.
-3. The result shows how many students were added, updated or unchanged, and
-   lists any rows that were skipped with the reason.
+3. For a large file, it shows progress ("Importing… 120 of 398 checked so far") and keeps
+   going on its own in small pieces — no need to wait on one screen without feedback.
+   The result shows how many were added, updated or unchanged, and lists any rows
+   that were skipped with the reason. If your connection drops partway, choosing
+   the same file again continues from where it left off; nothing already saved is lost
+   or duplicated.
 4. After promotions, import the new list again — existing students are moved
    to their new class, not duplicated.
 

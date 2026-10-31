@@ -406,12 +406,22 @@ function toClass(v: string): Student['className'] | undefined {
   return CLASS_OPTIONS.find(c => c.toUpperCase() === n)
 }
 
+// A whole school's worth of rows can take longer to write than one request should run for, and a
+// slow connection can drop mid-upload. So the admin's browser calls importStudents repeatedly,
+// a small CHUNK of rows at a time, until done — already-created students are detected and
+// skipped, so re-sending the same file (or the browser's own retry) never creates duplicates
+// and never loses progress already saved.
+const IMPORT_CHUNK = 40
+export type ImportChunk = { result: ImportResult; done: boolean; nextOffset: number; totalRows: number }
+
 /**
  * Optional: adds or updates students from a CSV with the columns Name, Roll Number, Branch, Class
  * (header names are flexible, extra columns are ignored). A student already on the roster
  * (same branch + roll number + name) is updated — e.g. after promotion — instead of duplicated.
+ * offset: how many data rows (after the header) to skip — the caller passes back nextOffset from
+ * the previous call until done is true.
  */
-export async function importStudents(csv: string): Promise<{ ok: true; result: ImportResult } | Fail> {
+export async function importStudents(csv: string, offset = 0): Promise<{ ok: true } & ImportChunk | Fail> {
   const s = await staffUser()
   if (!s) return EXPIRED
   if (typeof csv !== 'string' || !csv.trim()) return { ok: false, error: 'The file is empty.' }
@@ -426,7 +436,9 @@ export async function importStudents(csv: string): Promise<{ ok: true; result: I
   const iClass = col('class', 'classname', 'std', 'standard', 'grade')
   const iActive = col('active', 'status')
   if ([iName, iAdm, iBranch, iClass].some(i => i < 0)) return { ok: false, error: 'Columns needed: Name, Roll Number, Branch, Class.' }
-  if (rows.length > 3001) return { ok: false, error: 'Please import at most 3000 students at a time.' }
+  const body = rows.slice(1)
+  if (body.length > 3000) return { ok: false, error: 'Please import at most 3000 students at a time.' }
+  const safeOffset = Number.isInteger(offset) && offset >= 0 && offset <= body.length ? offset : 0
 
   const { docs: existing } = await s.payload.find({ collection: 'students', overrideAccess: false, user: s.user, depth: 0, pagination: false, select: { name: true, admissionNumber: true, branch: true, className: true, active: true } })
   const keyOf = (b: string, adm: string, name: string) => `${b}|${normRoll(adm)}|${name.trim().toLowerCase().replace(/\s+/g, ' ')}`
@@ -434,9 +446,10 @@ export async function importStudents(csv: string): Promise<{ ok: true; result: I
   const result: ImportResult = { created: 0, updated: 0, unchanged: 0, errors: [], codes: [] }
   const opts = { overrideAccess: false as const, user: s.user }
   const jobs: (() => Promise<unknown>)[] = []
+  const slice = body.slice(safeOffset, safeOffset + IMPORT_CHUNK)
 
-  rows.slice(1).forEach((r, n) => {
-    const line = n + 2
+  slice.forEach((r, n) => {
+    const line = safeOffset + n + 2
     const name = (r[iName] ?? '').trim().replace(/\s+/g, ' ').slice(0, 120)
     const adm = (r[iAdm] ?? '').trim().slice(0, 40)
     const bRaw = (r[iBranch] ?? '').trim().toLowerCase()
@@ -462,8 +475,10 @@ export async function importStudents(csv: string): Promise<{ ok: true; result: I
       })
     }
   })
-  // Small parallel batches keep the import fast without overloading the database.
-  for (let i = 0; i < jobs.length; i += 10) await Promise.all(jobs.slice(i, i + 10).map(j => j()))
+  // Small parallel batches (matching the database's small connection pool) keep this chunk quick
+  // without the writes queuing up behind each other.
+  for (let i = 0; i < jobs.length; i += 5) await Promise.all(jobs.slice(i, i + 5).map(j => j()))
   result.codes.sort((a, b) => a.className.localeCompare(b.className) || a.admissionNumber.localeCompare(b.admissionNumber, undefined, { numeric: true }))
-  return { ok: true, result }
+  const nextOffset = safeOffset + slice.length
+  return { ok: true, result, done: nextOffset >= body.length, nextOffset, totalRows: body.length }
 }

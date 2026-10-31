@@ -33,6 +33,18 @@ code alone could not run on Vercel.
 | 13 | Version history was on for every collection, doubling database writes | Off for submissions, videos, accounts and assembly entries |
 | 14 | Service worker could be cached, delaying app updates | `/sw.js` served with `no-store`; basic security headers added |
 
+## v1.6 — Fixed: large imports (300+ students) could stop partway
+A single request can only run for a limited time on Vercel, and the Students
+import was sending the whole file in one request. With a few hundred rows,
+it could be cut off mid-way — already visible as "130 added" then "Import
+failed" on a 398-row file. The browser now sends the file in small pieces
+(40 rows at a time) and keeps going until done, showing live progress.
+Anything already saved is never lost, and choosing the same file again
+always continues from where it left off rather than starting over or
+duplicating students. Tested with 390 students across 13 classes: completed
+in under 5 seconds, every one got an access code, and a repeat import
+correctly found all 390 already added.
+
 ## v1.5 — Access codes (roll number alone is no longer enough to log in)
 - Every student now also has a private 4-digit **access code**. Self-registration
   shows it once on screen; CSV import generates one per new student and lists
