@@ -33,6 +33,14 @@ code alone could not run on Vercel.
 | 13 | Version history was on for every collection, doubling database writes | Off for submissions, videos, accounts and assembly entries |
 | 14 | Service worker could be cached, delaying app updates | `/sw.js` served with `no-store`; basic security headers added |
 
+## v2.0.1 — Fixed: v2.0 broke deployment on an existing database
+v2.0 shipped a regenerated "initial" database setup file, which a live site
+would try to run from scratch — failing with `type ... already exists` and
+stopping the deploy. The original setup files are restored unchanged and the
+v2.0 change (allowing a submission's video to be removed) is now a small
+separate step. Verified on both a database that already had the earlier steps
+applied and a brand-new one.
+
 ## v2.0 — Reel-style recorder + storage freed automatically on accept
 - **Recorder redesigned**: the small circular preview is replaced by a large
   portrait (9:16) frame filling the screen width, with the sentence overlaid at
