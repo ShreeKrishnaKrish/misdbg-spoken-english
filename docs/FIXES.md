@@ -33,6 +33,21 @@ code alone could not run on Vercel.
 | 13 | Version history was on for every collection, doubling database writes | Off for submissions, videos, accounts and assembly entries |
 | 14 | Service worker could be cached, delaying app updates | `/sw.js` served with `no-store`; basic security headers added |
 
+## v1.9 — Uploads now work even when storage blocks the browser
+Two changes, after uploads kept failing against a correctly-configured
+Backblaze B2 bucket (`/storage-check` green, CORS set to all HTTPS origins):
+- The browser now sends the recording as raw bytes instead of a Blob. A Blob
+  makes the browser attach its own `Content-Type` header, which turns the
+  upload into a "preflighted" request — and the simple CORS presets offered by
+  storage dashboards reject those. Raw bytes keep it a plain request.
+- New fallback: if the direct upload is still blocked, the app automatically
+  re-sends the video to the school's own server (`/student-upload/via-server`),
+  which writes it to storage itself — the same path `/storage-check` proves
+  works. Slower and limited to ~4 MB by the hosting platform, so it is only
+  used when the fast path fails. The student sees no difference.
+Verified by blocking storage at the browser and confirming the recording still
+reaches the teacher's review queue and plays back.
+
 ## v1.8 — Fixed: uploads refused by storage (CORS / Content-Type)
 The signed upload link included a Content-Type, which forces the browser to
 send a matching `Content-Type` header. The simple CORS presets offered by

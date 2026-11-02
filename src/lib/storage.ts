@@ -68,6 +68,12 @@ export async function headObject(key: string): Promise<{ size: number; contentTy
   }
 }
 
+/** Writes one object from the server itself (used by the fallback upload route). */
+export async function putObject(key: string, body: Buffer, contentType: string) {
+  const { client, bucket } = s3()
+  await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType }))
+}
+
 export async function deleteObject(key: string) {
   const { client, bucket } = s3()
   await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }))

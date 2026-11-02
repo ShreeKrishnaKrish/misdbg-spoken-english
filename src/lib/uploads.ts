@@ -3,6 +3,9 @@ import { getPayloadClient } from './payload'
 import { STUDENT_COOKIE, readCookie, verifyStudentToken } from './student-session'
 
 export const MAX_VIDEO_BYTES = 60 * 1024 * 1024
+// The fallback route passes the file through the server, so it is bound by the hosting
+// platform's request-body limit (Vercel: ~4.5 MB). Kept a little under that.
+export const MAX_VIA_SERVER_BYTES = 4 * 1024 * 1024
 export const fail = (error: string, status = 400) => Response.json({ ok: false, error }, { status, headers: { 'Cache-Control': 'private, no-store' } })
 
 const EXT: Record<string, string> = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/x-matroska': 'mkv', 'video/3gpp': '3gp' }

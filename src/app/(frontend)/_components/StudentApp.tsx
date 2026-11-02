@@ -162,41 +162,64 @@ export default function StudentApp() {
       const blob = await fetch(take).then(r => r.blob())
       if (!blob.size) return failUpload('Recording is empty. Please tap Retake and record again.')
       const type = (blob.type || 'video/webm').split(';')[0]
-      // 1) Ask the school server for permission and a one-time upload link.
-      let startRes: Response
-      try { startRes = await fetch('/student-upload/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: a.id, sentenceId: s.id, mimeType: type, size: blob.size }) }) }
-      catch { return failUpload('Could not reach the school server. Check your internet, then tap Submit again.') }
-      const start: { ok?: boolean; error?: string; url?: string; key?: string } = await startRes.json().catch(() => ({}))
-      if (!startRes.ok || !start.ok || !start.url || !start.key) return failUpload(start.error || `Could not start upload (code ${startRes.status}). The school may not have set up video storage yet.`, startRes.status)
-      // 2) Upload the video straight to private storage. XHR (not fetch) so the student sees real progress.
-      await new Promise<void>((resolve, reject) => {
-        const xhr = new XMLHttpRequest()
-        xhr.open('PUT', start.url!)
-        // No Content-Type header on purpose: the upload link is signed without one, so that the
-        // simple CORS presets in storage dashboards (which don't allow that header) still work.
-        xhr.timeout = 90_000
-        xhr.upload.onprogress = e => { if (e.lengthComputable) setProg(Math.min(95, Math.round((e.loaded / e.total) * 95))) }
-        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`storage-${xhr.status}`)))
-        xhr.onerror = () => reject(new Error('cors-or-network'))
-        xhr.ontimeout = () => reject(new Error('timeout'))
-        xhr.send(blob)
-      }).catch((e: Error) => {
-        // These three come from storage (Backblaze/R2/etc) itself, not our server. Tell the admin
-        // precisely which type of problem it is so they can fix the right setting.
-        const code = e.message
-        if (code === 'cors-or-network') throw new Error('Storage refused the upload — ask the school to check the storage CORS rule (allowed origin must include this site), the application key still exists with Read & Write access, and the browser is online.')
-        if (code === 'timeout') throw new Error('Upload timed out. Try again on a stronger internet connection, or record a shorter video.')
-        if (code === 'storage-403') throw new Error('Storage rejected the upload (403). Ask the school to check the application key (keyID / applicationKey) in site settings — the key may have been deleted or the bucket name changed.')
-        if (code === 'storage-401') throw new Error('Storage rejected the upload (401 unauthorised). Ask the school to re-enter the application key in site settings.')
-        if (code === 'storage-400') throw new Error('Storage rejected the upload (400 bad request). This usually means the storage region/endpoint setting is wrong — ask the school to check it.')
-        throw new Error(`Storage returned an error (${code}). Ask the school to check video-storage settings.`)
-      })
-      // 3) Tell the school server the upload is complete.
-      let finRes: Response
-      try { finRes = await fetch('/student-upload/finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: a.id, sentenceId: s.id, key: start.key }) }) }
-      catch { return failUpload('Upload reached storage but the school server could not confirm it. Please tap Submit again.') }
-      const fin: { ok?: boolean; error?: string } = await finRes.json().catch(() => ({}))
-      if (!finRes.ok || !fin.ok) return failUpload(fin.error || `Could not finish upload (code ${finRes.status}). Please tap Submit again.`, finRes.status)
+
+      // Plan A — upload straight to private storage with a one-time link. Fastest, and the video
+      // never passes through the school's own server.
+      const uploadDirect = async () => {
+        const startRes = await fetch('/student-upload/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: a.id, sentenceId: s.id, mimeType: type, size: blob.size }) })
+        const start: { ok?: boolean; error?: string; url?: string; key?: string } = await startRes.json().catch(() => ({}))
+        if (!startRes.ok || !start.ok || !start.url || !start.key) throw Object.assign(new Error(start.error || `start-${startRes.status}`), { status: startRes.status, fatal: startRes.status === 401 || startRes.status === 403 || startRes.status === 409 })
+        // Send raw bytes rather than the Blob: a Blob makes the browser add its own Content-Type
+        // header, which turns this into a "preflighted" request that the simple CORS presets on
+        // storage dashboards reject. Raw bytes keep it a plain request that those presets allow.
+        const bytes = await blob.arrayBuffer()
+        await new Promise<void>((resolve, reject) => {
+          const xhr = new XMLHttpRequest()
+          xhr.open('PUT', start.url!)
+          xhr.timeout = 120_000
+          xhr.upload.onprogress = e => { if (e.lengthComputable) setProg(Math.min(95, Math.round((e.loaded / e.total) * 95))) }
+          xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`storage-${xhr.status}`)))
+          xhr.onerror = () => reject(new Error('storage-blocked'))
+          xhr.ontimeout = () => reject(new Error('timeout'))
+          xhr.send(bytes)
+        })
+        const finRes = await fetch('/student-upload/finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: a.id, sentenceId: s.id, key: start.key }) })
+        const fin: { ok?: boolean; error?: string } = await finRes.json().catch(() => ({}))
+        if (!finRes.ok || !fin.ok) throw Object.assign(new Error(fin.error || `finish-${finRes.status}`), { status: finRes.status, fatal: true })
+      }
+
+      // Plan B — send the video to the school's own server, which saves it to storage itself.
+      // Used only if Plan A is blocked (usually storage CORS rules that can't be fully set from a
+      // storage dashboard). Slower and size-limited, so it is never the first choice.
+      const viaServer = async () => {
+        setProg(10)
+        const fd = new FormData()
+        fd.append('assignmentId', a.id); fd.append('sentenceId', s.id)
+        fd.append('file', new File([blob], `take.${type.includes('mp4') ? 'mp4' : 'webm'}`, { type }))
+        const res = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+          const xhr = new XMLHttpRequest()
+          xhr.open('POST', '/student-upload/via-server')
+          xhr.timeout = 120_000
+          xhr.upload.onprogress = e => { if (e.lengthComputable) setProg(Math.min(95, 10 + Math.round((e.loaded / e.total) * 85))) }
+          xhr.onload = () => resolve({ status: xhr.status, body: xhr.responseText })
+          xhr.onerror = () => reject(new Error('Could not reach the school server. Check your internet, then tap Submit again.'))
+          xhr.ontimeout = () => reject(new Error('Upload timed out. Try again on a stronger internet connection, or record a shorter video.'))
+          xhr.send(fd)
+        })
+        const out: { ok?: boolean; error?: string } = (() => { try { return JSON.parse(res.body) } catch { return {} } })()
+        if (res.status === 413) throw new Error('The recording is too large to send. Please record a shorter video (about 15 seconds), then tap Submit.')
+        if (!out.ok) throw Object.assign(new Error(out.error || `Upload failed (code ${res.status}). Please tap Submit again.`), { status: res.status })
+      }
+
+      try {
+        await uploadDirect()
+      } catch (e) {
+        const err = e as Error & { status?: number; fatal?: boolean }
+        // Anything the school server itself rejected (not signed in, assignment closed, already
+        // accepted) is final — retrying a different way would not help.
+        if (err.fatal) return failUpload(err.message.startsWith('start-') || err.message.startsWith('finish-') ? 'Could not save the recording. Please tap Submit again.' : err.message, err.status)
+        await viaServer()
+      }
       setProg(100); URL.revokeObjectURL(take); setTake(undefined); stopCam(); setRec('done'); loadDash()
     } catch (e) {
       failUpload(e instanceof Error && e.message ? e.message : 'Upload failed. Please tap Submit again.')
