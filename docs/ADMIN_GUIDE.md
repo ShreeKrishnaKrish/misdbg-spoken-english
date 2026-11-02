@@ -37,7 +37,7 @@ Each assignment in the list has these buttons:
    - **Accept:** the student sees a green "Accepted" badge.
    - **Re-record:** write short, kind feedback (for example "Please speak a
      little more slowly"). The student is notified and can record again.
-3. Once accepted, a video cannot be replaced.
+3. Once accepted, a video cannot be replaced, and the video file is deleted to free storage space. The student's progress, your feedback and all reports are kept.
 4. If a student records again before you review, the older video is marked
    **Replaced** and leaves the queue, so you always review the newest one.
 

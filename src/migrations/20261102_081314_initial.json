@@ -2697,7 +2697,7 @@
           "name": "video_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "status": {
           "name": "status",
@@ -4953,6 +4953,6 @@
     "tables": {},
     "columns": {}
   },
-  "id": "ff997a85-01a5-4d56-9f04-b68641a92565",
+  "id": "6c8c41eb-c224-4b79-b308-1b3c61ad10db",
   "prevId": "00000000-0000-0000-0000-000000000000"
 }

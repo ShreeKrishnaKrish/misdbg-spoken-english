@@ -33,6 +33,21 @@ code alone could not run on Vercel.
 | 13 | Version history was on for every collection, doubling database writes | Off for submissions, videos, accounts and assembly entries |
 | 14 | Service worker could be cached, delaying app updates | `/sw.js` served with `no-store`; basic security headers added |
 
+## v2.0 — Reel-style recorder + storage freed automatically on accept
+- **Recorder redesigned**: the small circular preview is replaced by a large
+  portrait (9:16) frame filling the screen width, with the sentence overlaid at
+  the bottom and the timer on top — the short-video layout students already
+  know, instead of a form field.
+- **Accepting now deletes the recording.** When a teacher accepts, the video
+  file is removed from storage immediately. The submission record, version
+  history, status, score and the teacher's feedback are all kept, so reports
+  are unaffected — only the playable file goes. The Accept button now warns
+  about this first. This keeps a 398-student school inside a 10 GB plan, which
+  roughly 2,000 recordings (~1.5 assignments) would otherwise fill.
+- The `video` link on a submission is now optional (it is cleared when the file
+  is deleted), and the review screen explains why an accepted video no longer
+  plays.
+
 ## v1.9 — Uploads now work even when storage blocks the browser
 Two changes, after uploads kept failing against a correctly-configured
 Backblaze B2 bucket (`/storage-check` green, CORS set to all HTTPS origins):

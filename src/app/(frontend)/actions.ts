@@ -370,6 +370,22 @@ export async function reviewSubmission(id: string, decision: 'accepted' | 'rerec
   if (sub.status === 'replaced') return { ok: false, error: 'The student has recorded a newer version. Please review that one instead.' }
   const reviewer = s.user.collection === 'admins' ? { reviewedBy: s.user.id } : { reviewedByStaff: s.user.id }
   await s.payload.update({ collection: 'submissions', id, overrideAccess: false, user: s.user, data: { status: decision, feedback: fb || undefined, ...reviewer, reviewedAt: new Date().toISOString() } })
+
+  // Accepting means the teacher is finished with the recording, so the video file is deleted to
+  // keep inside the storage plan — a whole school's weekly videos would otherwise fill it in days.
+  // The submission itself stays: the student's progress, score, version history and the teacher's
+  // feedback are all kept. Only the playable file goes.
+  if (decision === 'accepted' && sub.video) {
+    const videoId = typeof sub.video === 'object' ? String(sub.video.id) : String(sub.video)
+    try {
+      // Unlink first: the submission keeps its record, then the file record (and the stored file,
+      // via the SubmissionVideos afterDelete hook) can be removed.
+      await s.payload.update({ collection: 'submissions', id, overrideAccess: true, data: { video: null } })
+      await s.payload.delete({ collection: 'submission-videos', id: videoId, overrideAccess: true })
+    } catch (e) {
+      s.payload.logger.error({ err: e, msg: 'Could not delete accepted video' })
+    }
+  }
   return { ok: true }
 }
 

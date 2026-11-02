@@ -268,7 +268,7 @@ function Dashboard() {
               <span className="grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand to-cyan text-white">▶</span>
               <span className="min-w-0 flex-1"><b className="block truncate">{q.studentName}</b><span className="block truncate text-xs text-muted">{q.className} · v{q.version} · {q.sentence}</span></span>{queueFilter === 'all' && <Badge s={q.status} />}</button>)}</div>
           <div className="grid place-items-center rounded-3xl bg-gradient-to-br from-navy to-navy2 p-6 shadow-[0_30px_60px_-30px_rgba(16,26,53,.8)]">
-            {current.videoUrl ? <video key={current.videoUrl} src={current.videoUrl} controls playsInline className="aspect-square w-full max-w-md rounded-full bg-black object-cover ring-8 ring-cyan/50" /> : <p className="text-sm text-white/60">Video unavailable.</p>}
+            {current.videoUrl ? <video key={current.videoUrl} src={current.videoUrl} controls playsInline className="aspect-[9/16] max-h-[60vh] w-auto rounded-3xl bg-black object-cover ring-4 ring-cyan/50" /> : <p className="max-w-xs text-center text-sm text-white/60">{current.status === 'Accepted' ? 'This video was deleted after it was accepted, to save storage space. The score and feedback are kept.' : 'Video unavailable.'}</p>}
           </div>
           <div className={`${panel} space-y-3 text-sm`}>
             <div className="flex items-center justify-between gap-2"><p className="font-bold">{current.studentName}</p><Badge s={current.status} /></div>
@@ -278,7 +278,7 @@ function Dashboard() {
             {current.reviewedAt && <p className="text-xs text-muted">Reviewed {current.reviewedAt}{current.reviewer && ` by ${current.reviewer}`}{current.feedback && `: “${current.feedback}”`}</p>}
             {current.status === 'Submitted' && <>
               <textarea className={`${inp} min-h-24 py-2`} placeholder="Feedback (required to request re-recording)" value={fb} onChange={e => setFb(e.target.value)} />
-              <div className="grid grid-cols-2 gap-2"><Btn onClick={() => review('accepted')}>Accept</Btn><Btn v="g" disabled={!fb.trim()} onClick={() => review('rerecord')}>Re-record</Btn></div></>}
+              <div className="grid grid-cols-2 gap-2"><Btn onClick={() => confirm(`Accept ${current.studentName}'s recording?\n\nThe video file will be deleted to save storage space. The student's progress and your feedback are kept.`) && review('accepted')}>Accept</Btn><Btn v="g" disabled={!fb.trim()} onClick={() => review('rerecord')}>Re-record</Btn></div></>}
           </div>
         </div>}
       </div>}

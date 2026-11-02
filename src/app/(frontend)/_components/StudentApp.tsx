@@ -345,19 +345,21 @@ export default function StudentApp() {
             </div>
             {s.feedback && s.status === 'Re-record Requested' && <p className="rounded-2xl border border-warn/30 bg-warn/10 p-3 text-sm text-ink"><b>Teacher:</b> {s.feedback}</p>}
 
-            <div className="relative mx-auto grid size-56 place-items-center">
-              <div className="absolute -inset-4 rounded-full border border-brand/10" />
-              <div className={`absolute inset-0 rounded-full ${rec === 'recording' ? 'animate-spin bg-[conic-gradient(from_0deg,#3978F6,#55D6E8,#3978F6)] [animation-duration:3s]' : 'bg-gradient-to-br from-brand/30 to-cyan/30'}`} />
-              {rec === 'recording' && <div className="absolute -inset-2 animate-ping rounded-full border-2 border-err/40" />}
-              <div className="absolute inset-[6px] overflow-hidden rounded-full bg-bg shadow-[inset_0_8px_24px_rgba(16,26,53,.15)]">
+            {/* Big portrait "reel" frame: fills the width and uses a 9:16 shape, like the short
+                videos students are used to, so recording feels familiar rather than like a form. */}
+            <div className="relative mx-auto w-full max-w-[22rem]">
+              <div className={`relative aspect-[9/16] max-h-[56vh] w-full overflow-hidden rounded-[1.75rem] bg-navy2 shadow-[0_10px_30px_-12px_rgba(16,26,53,.55)] ring-4 ${rec === 'recording' ? 'ring-err/70' : 'ring-brand/25'}`}>
                 {showCam ? <video ref={videoRef} playsInline loop={rec === 'preview'} className={`size-full object-cover ${rec !== 'preview' ? '-scale-x-100' : ''}`} />
-                  : <div className="grid size-full place-items-center p-6 text-center text-xs font-semibold text-muted">{rec === 'uploading' ? <div><div className="text-4xl font-extrabold text-brand">{prog}%</div>Uploading securely…</div>
-                    : rec === 'done' ? <div className="flex flex-col items-center gap-2 text-ok"><span className="grid size-16 animate-[pop_.4s_ease-out_both] place-items-center rounded-full bg-gradient-to-br from-[#3fd19c] to-ok text-white shadow-[0_4px_0_#178a62]"><Icon d="M5 12l5 5 9-10" className="size-8" /></span><b className="text-base">Submitted</b></div>
-                    : s.status === 'Accepted' ? <div className="text-ok"><b>Accepted by your teacher</b></div>
-                    : <div className="flex flex-col items-center gap-2"><span className="grid size-14 place-items-center rounded-full bg-white text-brand shadow-[0_3px_0_#e5eaf3]"><Icon d="M15 10l5-3v10l-5-3M3 6h12v12H3z" className="size-6" /></span>Your front camera appears here</div>}</div>}
+                  : <div className="grid size-full place-items-center p-6 text-center text-sm font-semibold text-white/70">{rec === 'uploading' ? <div className="w-full px-6"><div className="text-5xl font-extrabold text-white">{prog}%</div><div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/20"><div className="h-full rounded-full bg-gradient-to-r from-cyan to-white transition-all duration-300" style={{ width: `${prog}%` }} /></div><p className="mt-3">Uploading securely…</p></div>
+                    : rec === 'done' ? <div className="flex flex-col items-center gap-3 text-white"><span className="grid size-20 animate-[pop_.4s_ease-out_both] place-items-center rounded-full bg-gradient-to-br from-[#3fd19c] to-ok shadow-[0_4px_0_#178a62]"><Icon d="M5 12l5 5 9-10" className="size-10" /></span><b className="text-lg">Submitted</b></div>
+                    : s.status === 'Accepted' ? <div className="flex flex-col items-center gap-3 text-white"><span className="grid size-20 place-items-center rounded-full bg-ok/20 text-ok"><Icon d="M5 12l5 5 9-10" className="size-10" /></span><b className="text-lg">Accepted by your teacher</b></div>
+                    : <div className="flex flex-col items-center gap-3"><span className="grid size-16 place-items-center rounded-full bg-white/10 text-white"><Icon d="M15 10l5-3v10l-5-3M3 6h12v12H3z" className="size-8" /></span>Your camera appears here</div>}</div>}
+                {/* Overlays sit on top of the video, the way a camera app shows them. */}
+                {rec === 'recording' && <span className="absolute left-1/2 top-4 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-err px-3 py-1.5 text-xs font-bold text-white shadow-lg"><span className="size-2 animate-pulse rounded-full bg-white" />0:{String(secs).padStart(2, '0')}</span>}
+                {rec === 'preview' && <span className="absolute left-1/2 top-4 -translate-x-1/2 rounded-full bg-brand px-3 py-1.5 text-xs font-bold text-white shadow-lg">Preview</span>}
+                {showCam && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/45 to-transparent" />}
+                {showCam && <p className="pointer-events-none absolute inset-x-0 bottom-3 px-4 text-center text-sm font-bold leading-snug text-white drop-shadow-[0_2px_4px_rgba(0,0,0,.6)]">“{s.text}”</p>}
               </div>
-              {rec === 'recording' && <span className="absolute -bottom-2 rounded-full bg-err px-3 py-1 text-xs font-bold text-white shadow-lg">● 0:{String(secs).padStart(2, '0')}</span>}
-              {rec === 'preview' && <span className="absolute -bottom-2 rounded-full bg-brand px-3 py-1 text-xs font-bold text-white shadow-lg">Preview</span>}
             </div>
             {camErr && <p className="rounded-2xl bg-err/10 p-3 text-sm text-err">{camErr}</p>}
             {upErr && <p role="alert" className="rounded-2xl bg-err/10 p-3 text-sm text-err">{upErr}</p>}

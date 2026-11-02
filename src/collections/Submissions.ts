@@ -16,7 +16,9 @@ export const Submissions: CollectionConfig = {
     { name: 'sentenceId', type: 'text', required: true, index: true },
     { name: 'sentenceText', type: 'text' },
     { name: 'version', type: 'number', required: true, min: 1 },
-    { name: 'video', type: 'upload', relationTo: 'submission-videos', required: true },
+    // Not required: once a teacher accepts, the recording is deleted to save storage and this
+    // link is cleared. The submission itself (version, status, feedback, score) is kept.
+    { name: 'video', type: 'upload', relationTo: 'submission-videos', admin: { description: 'Empty once the recording has been deleted after acceptance.' } },
     { name: 'status', type: 'select', required: true, defaultValue: 'submitted', index: true, options: [{ label: 'Awaiting review', value: 'submitted' }, { label: 'Accepted', value: 'accepted' }, { label: 'Re-record requested', value: 'rerecord' }, { label: 'Replaced by a newer recording', value: 'replaced' }] },
     { name: 'submittedAt', type: 'date' },
     { name: 'feedback', type: 'textarea' },

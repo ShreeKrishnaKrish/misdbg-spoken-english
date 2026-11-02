@@ -82,6 +82,7 @@ export async function up({ db, payload, req }: MigrateUpArgs): Promise<void> {
   	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   	"name" varchar NOT NULL,
   	"admission_number" varchar NOT NULL,
+  	"access_code" varchar,
   	"branch" "enum_students_branch" NOT NULL,
   	"class_name" "enum_students_class_name" NOT NULL,
   	"active" boolean DEFAULT true,
@@ -103,6 +104,7 @@ export async function up({ db, payload, req }: MigrateUpArgs): Promise<void> {
   	"parent_id" uuid,
   	"version_name" varchar NOT NULL,
   	"version_admission_number" varchar NOT NULL,
+  	"version_access_code" varchar,
   	"version_branch" "enum__students_v_version_branch" NOT NULL,
   	"version_class_name" "enum__students_v_version_class_name" NOT NULL,
   	"version_active" boolean DEFAULT true,
@@ -214,7 +216,7 @@ export async function up({ db, payload, req }: MigrateUpArgs): Promise<void> {
   	"sentence_id" varchar NOT NULL,
   	"sentence_text" varchar,
   	"version" numeric NOT NULL,
-  	"video_id" uuid NOT NULL,
+  	"video_id" uuid,
   	"status" "enum_submissions_status" DEFAULT 'submitted' NOT NULL,
   	"submitted_at" timestamp(3) with time zone,
   	"feedback" varchar,
@@ -421,6 +423,7 @@ export async function up({ db, payload, req }: MigrateUpArgs): Promise<void> {
   CREATE INDEX "staff_users_rels_admins_id_idx" ON "staff_users_rels" USING btree ("admins_id");
   CREATE INDEX "staff_users_rels_staff_users_id_idx" ON "staff_users_rels" USING btree ("staff_users_id");
   CREATE INDEX "students_admission_number_idx" ON "students" USING btree ("admission_number");
+  CREATE UNIQUE INDEX "students_access_code_idx" ON "students" USING btree ("access_code");
   CREATE INDEX "students_branch_idx" ON "students" USING btree ("branch");
   CREATE INDEX "students_class_name_idx" ON "students" USING btree ("class_name");
   CREATE INDEX "students_updated_at_idx" ON "students" USING btree ("updated_at");
@@ -432,6 +435,7 @@ export async function up({ db, payload, req }: MigrateUpArgs): Promise<void> {
   CREATE INDEX "students_rels_staff_users_id_idx" ON "students_rels" USING btree ("staff_users_id");
   CREATE INDEX "_students_v_parent_idx" ON "_students_v" USING btree ("parent_id");
   CREATE INDEX "_students_v_version_version_admission_number_idx" ON "_students_v" USING btree ("version_admission_number");
+  CREATE INDEX "_students_v_version_version_access_code_idx" ON "_students_v" USING btree ("version_access_code");
   CREATE INDEX "_students_v_version_version_branch_idx" ON "_students_v" USING btree ("version_branch");
   CREATE INDEX "_students_v_version_version_class_name_idx" ON "_students_v" USING btree ("version_class_name");
   CREATE INDEX "_students_v_version_version_updated_at_idx" ON "_students_v" USING btree ("version_updated_at");

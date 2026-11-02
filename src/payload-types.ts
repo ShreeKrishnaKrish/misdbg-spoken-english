@@ -361,7 +361,10 @@ export interface Submission {
   sentenceId: string;
   sentenceText?: string | null;
   version: number;
-  video: string | SubmissionVideo;
+  /**
+   * Empty once the recording has been deleted after acceptance.
+   */
+  video?: (string | null) | SubmissionVideo;
   status: 'submitted' | 'accepted' | 'rerecord' | 'replaced';
   submittedAt?: string | null;
   feedback?: string | null;
