@@ -33,6 +33,17 @@ code alone could not run on Vercel.
 | 13 | Version history was on for every collection, doubling database writes | Off for submissions, videos, accounts and assembly entries |
 | 14 | Service worker could be cached, delaying app updates | `/sw.js` served with `no-store`; basic security headers added |
 
+## v1.8 — Fixed: uploads refused by storage (CORS / Content-Type)
+The signed upload link included a Content-Type, which forces the browser to
+send a matching `Content-Type` header. The simple CORS presets offered by
+storage dashboards — including Backblaze B2's web form, whose "all HTTPS
+origins" preset does not permit that header — then refuse the upload before
+any bytes are sent, showing as a failed upload at ~3%. Uploads are now signed
+without a Content-Type and the browser sends no such header, so the built-in
+presets work with no command-line tooling. The video's type is taken from the
+key this server generated (already validated at the start of the upload),
+so nothing is lost.
+
 ## v1.7 — Clearer upload errors + a storage self-check page for admins
 - The student app now shows the *actual* reason an upload failed (e.g. storage
   rejected the key, CORS blocked it, the endpoint is wrong, timed out),

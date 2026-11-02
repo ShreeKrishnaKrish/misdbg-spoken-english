@@ -166,13 +166,14 @@ export default function StudentApp() {
       let startRes: Response
       try { startRes = await fetch('/student-upload/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: a.id, sentenceId: s.id, mimeType: type, size: blob.size }) }) }
       catch { return failUpload('Could not reach the school server. Check your internet, then tap Submit again.') }
-      const start: { ok?: boolean; error?: string; url?: string; key?: string; contentType?: string } = await startRes.json().catch(() => ({}))
+      const start: { ok?: boolean; error?: string; url?: string; key?: string } = await startRes.json().catch(() => ({}))
       if (!startRes.ok || !start.ok || !start.url || !start.key) return failUpload(start.error || `Could not start upload (code ${startRes.status}). The school may not have set up video storage yet.`, startRes.status)
       // 2) Upload the video straight to private storage. XHR (not fetch) so the student sees real progress.
       await new Promise<void>((resolve, reject) => {
         const xhr = new XMLHttpRequest()
         xhr.open('PUT', start.url!)
-        xhr.setRequestHeader('Content-Type', start.contentType || type)
+        // No Content-Type header on purpose: the upload link is signed without one, so that the
+        // simple CORS presets in storage dashboards (which don't allow that header) still work.
         xhr.timeout = 90_000
         xhr.upload.onprogress = e => { if (e.lengthComputable) setProg(Math.min(95, Math.round((e.loaded / e.total) * 95))) }
         xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`storage-${xhr.status}`)))

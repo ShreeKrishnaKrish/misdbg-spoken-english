@@ -51,9 +51,10 @@ git push -u origin main
 3. On the new bucket, copy the **Endpoint**, e.g. `s3.eu-central-003.backblazeb2.com`.
 4. Click **Lifecycle Settings** → **Keep only the last version of the file** → Update.
    (Otherwise deleted videos are kept as hidden old versions and still use space.)
-5. Click **CORS Rules** → **Share everything in this bucket with this one origin**
-   → enter your site address, e.g. `https://mis-spoken-english.vercel.app` →
-   apply to **S3 Compatible API** (or both APIs) → **Update CORS Rules**.
+5. Click **CORS Rules** → **Share everything in this bucket with all HTTPS
+   origins** → apply to **Both** APIs → **Update CORS Rules**. (The bucket stays
+   Private; this only controls which pages may *attempt* an upload. Files are
+   still readable only through the short-lived signed links the app issues.)
 6. Left menu **Application Keys → Add a New Application Key**:
    - Name: `mis-app`; Allow access to Bucket: your bucket only
    - Type of Access: **Read and Write** → **Create New Key**

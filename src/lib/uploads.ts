@@ -8,6 +8,14 @@ export const fail = (error: string, status = 400) => Response.json({ ok: false, 
 const EXT: Record<string, string> = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/x-matroska': 'mkv', 'video/3gpp': '3gp' }
 export const baseMime = (t: unknown) => (typeof t === 'string' ? t.split(';')[0].trim().toLowerCase() : '')
 export const extFor = (mime: string) => EXT[mime] ?? 'webm'
+/**
+ * The video type, worked out from the extension this server put in the key at the start of the
+ * upload. The browser does not send a Content-Type header (see signedUploadUrl), so the stored
+ * object's own type is unreliable — but the key was built here from an already-validated type,
+ * so it is the trustworthy source.
+ */
+const MIME_BY_EXT: Record<string, string> = Object.fromEntries(Object.entries(EXT).map(([mime, ext]) => [ext, mime]))
+export const mimeForKey = (key: string) => MIME_BY_EXT[key.split('.').pop()?.toLowerCase() ?? ''] ?? 'video/webm'
 const slug = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x'
 /**
  * Each student's private folder in the bucket, e.g.
