@@ -33,6 +33,16 @@ code alone could not run on Vercel.
 | 13 | Version history was on for every collection, doubling database writes | Off for submissions, videos, accounts and assembly entries |
 | 14 | Service worker could be cached, delaying app updates | `/sw.js` served with `no-store`; basic security headers added |
 
+## v1.7 — Clearer upload errors + a storage self-check page for admins
+- The student app now shows the *actual* reason an upload failed (e.g. storage
+  rejected the key, CORS blocked it, the endpoint is wrong, timed out),
+  instead of the catch-all "check your internet". Teachers can read the
+  message and know what to fix without opening developer tools.
+- New admin page: `/storage-check` (open while signed in to `/staff`). It
+  verifies all 5 `S3_*` settings, then tries a one-line test write to the
+  bucket and reports back — green if video uploads will work, red with a
+  one-line explanation if not.
+
 ## v1.6 — Fixed: large imports (300+ students) could stop partway
 A single request can only run for a limited time on Vercel, and the Students
 import was sending the whole file in one request. With a few hundred rows,

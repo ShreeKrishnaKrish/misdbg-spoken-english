@@ -155,31 +155,50 @@ export default function StudentApp() {
     if (!a || !take) return
     const s = a.sentences[cur]
     setRec('uploading'); setProg(0); setUpErr('')
+    // Keep the error specific so a stuck upload tells the admin what to fix (storage keys, CORS,
+    // internet, etc.) rather than a generic "check your internet" that could mean anything.
     const failUpload = (msg: string, status?: number) => { setUpErr(msg); setRec('preview'); if (status === 401) { setMe(null); setScreen('login') } }
     try {
       const blob = await fetch(take).then(r => r.blob())
+      if (!blob.size) return failUpload('Recording is empty. Please tap Retake and record again.')
       const type = (blob.type || 'video/webm').split(';')[0]
       // 1) Ask the school server for permission and a one-time upload link.
-      const startRes = await fetch('/student-upload/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: a.id, sentenceId: s.id, mimeType: type, size: blob.size }) })
+      let startRes: Response
+      try { startRes = await fetch('/student-upload/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: a.id, sentenceId: s.id, mimeType: type, size: blob.size }) }) }
+      catch { return failUpload('Could not reach the school server. Check your internet, then tap Submit again.') }
       const start: { ok?: boolean; error?: string; url?: string; key?: string; contentType?: string } = await startRes.json().catch(() => ({}))
-      if (!startRes.ok || !start.ok || !start.url || !start.key) return failUpload(start.error || 'Upload failed. Please try again.', startRes.status)
+      if (!startRes.ok || !start.ok || !start.url || !start.key) return failUpload(start.error || `Could not start upload (code ${startRes.status}). The school may not have set up video storage yet.`, startRes.status)
       // 2) Upload the video straight to private storage. XHR (not fetch) so the student sees real progress.
       await new Promise<void>((resolve, reject) => {
         const xhr = new XMLHttpRequest()
         xhr.open('PUT', start.url!)
         xhr.setRequestHeader('Content-Type', start.contentType || type)
+        xhr.timeout = 90_000
         xhr.upload.onprogress = e => { if (e.lengthComputable) setProg(Math.min(95, Math.round((e.loaded / e.total) * 95))) }
-        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(String(xhr.status))))
-        xhr.onerror = () => reject(new Error('network'))
+        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`storage-${xhr.status}`)))
+        xhr.onerror = () => reject(new Error('cors-or-network'))
+        xhr.ontimeout = () => reject(new Error('timeout'))
         xhr.send(blob)
+      }).catch((e: Error) => {
+        // These three come from storage (Backblaze/R2/etc) itself, not our server. Tell the admin
+        // precisely which type of problem it is so they can fix the right setting.
+        const code = e.message
+        if (code === 'cors-or-network') throw new Error('Storage refused the upload — ask the school to check the storage CORS rule (allowed origin must include this site), the application key still exists with Read & Write access, and the browser is online.')
+        if (code === 'timeout') throw new Error('Upload timed out. Try again on a stronger internet connection, or record a shorter video.')
+        if (code === 'storage-403') throw new Error('Storage rejected the upload (403). Ask the school to check the application key (keyID / applicationKey) in site settings — the key may have been deleted or the bucket name changed.')
+        if (code === 'storage-401') throw new Error('Storage rejected the upload (401 unauthorised). Ask the school to re-enter the application key in site settings.')
+        if (code === 'storage-400') throw new Error('Storage rejected the upload (400 bad request). This usually means the storage region/endpoint setting is wrong — ask the school to check it.')
+        throw new Error(`Storage returned an error (${code}). Ask the school to check video-storage settings.`)
       })
       // 3) Tell the school server the upload is complete.
-      const finRes = await fetch('/student-upload/finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: a.id, sentenceId: s.id, key: start.key }) })
+      let finRes: Response
+      try { finRes = await fetch('/student-upload/finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: a.id, sentenceId: s.id, key: start.key }) }) }
+      catch { return failUpload('Upload reached storage but the school server could not confirm it. Please tap Submit again.') }
       const fin: { ok?: boolean; error?: string } = await finRes.json().catch(() => ({}))
-      if (!finRes.ok || !fin.ok) return failUpload(fin.error || 'Upload failed. Please try again.', finRes.status)
+      if (!finRes.ok || !fin.ok) return failUpload(fin.error || `Could not finish upload (code ${finRes.status}). Please tap Submit again.`, finRes.status)
       setProg(100); URL.revokeObjectURL(take); setTake(undefined); stopCam(); setRec('done'); loadDash()
-    } catch {
-      failUpload('Upload failed. Check your internet and tap Submit again.')
+    } catch (e) {
+      failUpload(e instanceof Error && e.message ? e.message : 'Upload failed. Please tap Submit again.')
     }
   }
   const openSentence = (assignmentId: string, i: number) => { setSelId(assignmentId); setCur(Math.max(0, i)); setRec('idle'); setUpErr(''); setScreen('practice') }
