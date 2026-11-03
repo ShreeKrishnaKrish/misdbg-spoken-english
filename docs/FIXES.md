@@ -33,6 +33,25 @@ code alone could not run on Vercel.
 | 13 | Version history was on for every collection, doubling database writes | Off for submissions, videos, accounts and assembly entries |
 | 14 | Service worker could be cached, delaying app updates | `/sw.js` served with `no-store`; basic security headers added |
 
+## v2.1 — Login lockout, AI sentence help, storage meter
+- **Login security:** 3 wrong access codes now lock that student's account for
+  2 hours; even the correct code is refused until it expires. Counted per
+  student, not per network, so one child's typos cannot lock out a whole class
+  on the shared school Wi-Fi. A teacher can unlock early in `/admin` → Students
+  (clear **Locked until**). The student is told how many tries remain.
+- **Sentence suggestions (no API key, no cost):** in `/staff` → Assignments, a
+  "Suggest" button fills in practice sentences graded for the chosen class
+  (Nursery–Class 10) across six themes — school, home, friends, festivals,
+  nature, about myself. Sentence length and grammar rise with the class
+  (3–4 words at Nursery; 11–15 words with conditionals, passive and reported
+  speech by Class 10). It never repeats a sentence already in the assignment.
+  Teachers review and edit before publishing. A `GOOGLE_AI_API_KEY` is
+  optional: if one is set the wording comes from Google Gemini instead, and if
+  that call fails it quietly falls back to the built-in bank.
+- **Storage meter:** `/storage-check` now shows how many videos are stored, how
+  many GB that is, a bar against the 10 GB free plan, and a direct link to the
+  bucket in the provider's dashboard.
+
 ## v2.0.1 — Fixed: v2.0 broke deployment on an existing database
 v2.0 shipped a regenerated "initial" database setup file, which a live site
 would try to run from scratch — failing with `type ... already exists` and

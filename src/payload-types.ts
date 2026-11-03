@@ -255,6 +255,14 @@ export interface Student {
    * 4-digit code the student also needs to log in. Blank = that student cannot log in until one is set.
    */
   accessCode?: string | null;
+  /**
+   * Resets to 0 on a successful login. Set to 0 to unlock a student early.
+   */
+  failedLogins?: number | null;
+  /**
+   * Set automatically after 3 wrong access codes. Clear this field to unlock the student now.
+   */
+  lockedUntil?: string | null;
   branch: 'laxmipur' | 'bmp';
   className:
     | 'Nursery'
@@ -655,6 +663,8 @@ export interface StudentsSelect<T extends boolean = true> {
   name?: T;
   admissionNumber?: T;
   accessCode?: T;
+  failedLogins?: T;
+  lockedUntil?: T;
   branch?: T;
   className?: T;
   active?: T;

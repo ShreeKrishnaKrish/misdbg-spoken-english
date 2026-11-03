@@ -2,6 +2,8 @@
 
 import { randomInt } from 'crypto'
 import { cookies, headers } from 'next/headers'
+import { aiConfigured, generateSentencesAI } from '@/lib/ai-sentences'
+import { pickSentences, type Theme } from '@/lib/sentence-bank'
 import { getPayloadClient } from '@/lib/payload'
 import { CLASS_OPTIONS } from '@/collections/Students'
 import { STUDENT_COOKIE, STUDENT_MAX_AGE, signStudent, verifyStudentToken } from '@/lib/student-session'
@@ -40,7 +42,20 @@ const due = (d?: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', 
 const videoUrl = (v: unknown) => { const id = idOf(v); return id ? `/video/${id}` : undefined }
 const profileOf = (s: Pick<Student, 'id' | 'name' | 'branch' | 'className' | 'admissionNumber'>): StudentProfile => ({ id: String(s.id), name: s.name, branch: branchLabel(s.branch), className: s.className, admTail: tail(s.admissionNumber) })
 
-// Best-effort, per-instance attempt limiter for student login.
+// Per-student login lockout: 3 wrong access codes, then 2 hours locked. Counted against the
+// student record rather than the network address, because a whole class shares one school
+// Wi-Fi address — a network-wide limit would lock out every child after a few typos.
+const MAX_LOGIN_ATTEMPTS = 3
+const LOCK_MS = 2 * 60 * 60_000
+const lockMessage = (until: string) => {
+  const mins = Math.max(1, Math.ceil((new Date(until).getTime() - Date.now()) / 60_000))
+  const h = Math.floor(mins / 60), m = mins % 60
+  return `Too many wrong access codes. Please try again in ${h ? `${h} hour${h > 1 ? 's' : ''}${m ? ` ${m} minutes` : ''}` : `${m} minutes`}, or ask your class teacher to unlock your account.`
+}
+const lockedNow = (d: { lockedUntil?: string | null }) => Boolean(d.lockedUntil && new Date(d.lockedUntil).getTime() > Date.now())
+
+// A coarse per-network guard on top, so an automated script cannot try many different
+// roll numbers quickly. Set high enough that a whole class logging in together is fine.
 const attempts = new Map<string, { n: number; t: number }>()
 async function limited() {
   const key = (await headers()).get('x-forwarded-for')?.split(',')[0]?.trim() || 'local'
@@ -48,8 +63,7 @@ async function limited() {
   const a = attempts.get(key)
   if (!a || now - a.t > 10 * 60_000) { attempts.set(key, { n: 1, t: now }); return false }
   a.n += 1
-  // Generous limit: a whole class may log in together from the same school Wi-Fi address.
-  return a.n > 60
+  return a.n > 120
 }
 
 /* ---------------------------- Student login ---------------------------- */
@@ -102,7 +116,7 @@ async function matches(q: { adm: string; branch: string; className: string }) {
   const { docs } = await payload.find({
     collection: 'students', overrideAccess: true, depth: 0, pagination: false,
     where: { and: [{ branch: { equals: q.branch } }, { className: { equals: q.className } }] },
-    select: { name: true, admissionNumber: true, active: true, branch: true, className: true, accessCode: true },
+    select: { name: true, admissionNumber: true, active: true, branch: true, className: true, accessCode: true, failedLogins: true, lockedUntil: true },
   })
   return docs.filter(d => normRoll(d.admissionNumber) === q.adm)
 }
@@ -116,6 +130,8 @@ export async function lookupStudent(input: { branch: string; className: string; 
   if (!found.length) return { ok: true, matches: [], isNew: true }
   const active = found.filter(d => d.active !== false)
   if (!active.length) return { ok: false, error: 'This account is turned off. Please contact the school office.' }
+  const locked = active.find(lockedNow)
+  if (locked && active.length === 1) return { ok: false, error: lockMessage(locked.lockedUntil!) }
   return { ok: true, matches: active.map(d => ({ id: String(d.id), display: maskName(d.name) })), isNew: false }
 }
 
@@ -143,10 +159,23 @@ export async function confirmStudent(input: { branch: string; className: string;
   const code = normCode(input?.accessCode)
   if (!/^\d{4}$/.test(code)) return { ok: false, error: BAD_CODE }
   const match = (await matches(q)).find(d => String(d.id) === input.id)
-  // A record created before this feature may have no code yet — only an admin can fix that.
-  if (!match || !match.accessCode || match.accessCode !== code) return { ok: false, error: !match || match.accessCode ? GENERIC : 'No access code is set for this account yet. Please ask your class teacher to add one in the school office.' }
+  if (!match) return { ok: false, error: GENERIC }
   if (match.active === false) return { ok: false, error: 'This account is turned off. Please contact the school office.' }
+  if (lockedNow(match)) return { ok: false, error: lockMessage(match.lockedUntil!) }
+  // A record created before access codes existed may have none — only an admin can fix that.
+  if (!match.accessCode) return { ok: false, error: 'No access code is set for this account yet. Please ask your class teacher to add one in the school office.' }
+
   const payload = await getPayloadClient()
+  if (match.accessCode !== code) {
+    const n = (match.failedLogins ?? 0) + 1
+    const lock = n >= MAX_LOGIN_ATTEMPTS
+    await payload.update({ collection: 'students', id: match.id, overrideAccess: true, data: { failedLogins: lock ? 0 : n, lockedUntil: lock ? new Date(Date.now() + LOCK_MS).toISOString() : null } })
+    if (lock) return { ok: false, error: lockMessage(new Date(Date.now() + LOCK_MS).toISOString()) }
+    const left = MAX_LOGIN_ATTEMPTS - n
+    return { ok: false, error: `That access code is not correct. ${left} ${left === 1 ? 'try' : 'tries'} left before your account locks for 2 hours.` }
+  }
+  // Correct code: clear any failed-attempt history.
+  if (match.failedLogins || match.lockedUntil) await payload.update({ collection: 'students', id: match.id, overrideAccess: true, data: { failedLogins: 0, lockedUntil: null } })
   ;(await cookies()).set(STUDENT_COOKIE, signStudent(String(match.id), payload.secret), { ...COOKIE, maxAge: STUDENT_MAX_AGE })
   return { ok: true, student: profileOf(match as Student) }
 }
@@ -497,4 +526,30 @@ export async function importStudents(csv: string, offset = 0): Promise<{ ok: tru
   result.codes.sort((a, b) => a.className.localeCompare(b.className) || a.admissionNumber.localeCompare(b.admissionNumber, undefined, { numeric: true }))
   const nextOffset = safeOffset + slice.length
   return { ok: true, result, done: nextOffset >= body.length, nextOffset, totalRows: body.length }
+}
+
+/* ------------------------- AI sentence suggestions ------------------------- */
+
+/**
+ * Suggests CBSE-level spoken-English sentences for a class, using Google Gemini.
+ * Teachers always review and edit before publishing — nothing is published automatically.
+ */
+export async function suggestSentences(input: { className: string; count: number; theme?: string; exclude?: string[] }): Promise<{ ok: true; sentences: string[]; source: 'built-in' | 'google' } | Fail> {
+  const s = await staffUser()
+  if (!s) return EXPIRED
+  const className = CLASS_OPTIONS.find(c => c === input?.className)
+  if (!className) return { ok: false, error: 'Please choose a class first.' }
+  const count = Math.min(Math.max(Number(input?.count) || 5, 1), 10)
+  const theme = typeof input?.theme === 'string' && input.theme ? input.theme as Theme : undefined
+  const exclude = Array.isArray(input?.exclude) ? input.exclude.filter((x): x is string => typeof x === 'string').slice(0, 200) : []
+
+  // A Google key is optional. If the school has added one, use it for fresh wording; otherwise
+  // the built-in graded sentence bank is used, which needs no key, no internet and no payment.
+  if (aiConfigured()) {
+    const r = await generateSentencesAI(className, count, theme)
+    if (r.ok) return { ok: true, sentences: r.sentences, source: 'google' }
+  }
+  const sentences = pickSentences(className, count, theme, exclude)
+  if (!sentences.length) return { ok: false, error: `No more new suggestions for ${className} with this theme. Try another theme, or write your own.` }
+  return { ok: true, sentences, source: 'built-in' }
 }

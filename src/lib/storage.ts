@@ -1,6 +1,6 @@
 // Private video storage on any S3-compatible bucket (Cloudflare R2, AWS S3, Backblaze B2, MinIO…).
 // The bucket must stay PRIVATE. Browsers only ever receive short-lived signed URLs.
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
 let client: S3Client | null = null
@@ -72,6 +72,28 @@ export async function headObject(key: string): Promise<{ size: number; contentTy
 export async function putObject(key: string, body: Buffer, contentType: string) {
   const { client, bucket } = s3()
   await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType }))
+}
+
+/** How much the bucket currently holds, for the admin storage page. Capped so a huge bucket
+ *  cannot stall the page; `partial` says whether the count stopped early. */
+export async function storageUsage(maxPages = 20) {
+  const { client, bucket } = s3()
+  let files = 0, bytes = 0, token: string | undefined, pages = 0
+  do {
+    const r = await client.send(new ListObjectsV2Command({ Bucket: bucket, ContinuationToken: token }))
+    for (const o of r.Contents ?? []) { files++; bytes += Number(o.Size ?? 0) }
+    token = r.IsTruncated ? r.NextContinuationToken : undefined
+  } while (token && ++pages < maxPages)
+  return { files, bytes, partial: Boolean(token) }
+}
+
+/** Where to manage this bucket in the provider's own dashboard. */
+export function bucketConsoleUrl() {
+  const ep = process.env.S3_ENDPOINT ?? ''
+  if (/backblazeb2\.com/i.test(ep)) return 'https://secure.backblaze.com/b2_buckets.htm'
+  if (/r2\.cloudflarestorage\.com/i.test(ep)) return 'https://dash.cloudflare.com/?to=/:account/r2/overview'
+  if (/idrivee2/i.test(ep)) return 'https://app.idrivee2.com'
+  return undefined
 }
 
 export async function deleteObject(key: string) {

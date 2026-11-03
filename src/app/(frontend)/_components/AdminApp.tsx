@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from 'react'
 import {
-  classReport, deleteAssignment, importStudents, listAssignments, reviewList, reviewSubmission, saveAssignment, setAssembly, setAssignmentStatus,
+  classReport, deleteAssignment, importStudents, suggestSentences, listAssignments, reviewList, reviewSubmission, saveAssignment, setAssembly, setAssignmentStatus,
   staffLogin, staffLogout, staffOverview, staffSession,
   type AdminAssignment, type ImportResult, type Overview, type ReportRow, type ReviewItem,
 } from '../actions'
 import { CLASSES, Badge, Btn, Logo } from './ui'
+import { THEMES } from '@/lib/sentence-bank'
 
 // MIS Spoken English admin dashboard (desktop/tablet). Every action re-checks the admin session on the server.
 
@@ -35,6 +36,9 @@ function Dashboard() {
   const [draft, setDraft] = useState({ title: '', week: '', deadline: '', branches: ['Laxmipur'] as string[], classes: [] as string[], sentences: [''] })
   const [loading, setLoading] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiTheme, setAiTheme] = useState('')
+  const [aiCount, setAiCount] = useState(5)
   const [imported, setImported] = useState<ImportResult | null>(null)
 
   const inp = 'min-h-11 w-full rounded-2xl border-2 border-line bg-white px-3 focus:border-brand focus:outline-none'
@@ -138,6 +142,22 @@ function Dashboard() {
     const link = document.createElement('a'); link.href = url; link.download = 'students-template.csv'; link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
+  // Suggests sentences at the right CBSE level for the classes this assignment targets.
+  // Teachers always see and can edit them before anything is published.
+  const askAi = async () => {
+    const cls = draft.classes[0]
+    if (!cls) return setMsg({ ok: false, text: 'Choose a class first — sentences are written to match that class level.' })
+    setAiBusy(true); setMsg(null)
+    try {
+      const kept = draft.sentences.filter(x => x.trim())
+      const g = guard(await suggestSentences({ className: cls, count: aiCount, theme: aiTheme, exclude: kept }))
+      if (g) {
+        setDraft({ ...draft, sentences: [...kept, ...g.sentences] })
+        setMsg({ ok: true, text: `Added ${g.sentences.length} ${cls} sentences. Edit or delete any before publishing.` })
+      }
+    } catch { setMsg({ ok: false, text: 'Could not get suggestions. Please try again.' }) }
+    finally { setAiBusy(false) }
+  }
   const downloadCodes = (codes: ImportResult['codes']) => {
     const csv = ['Name,Roll Number,Branch,Class,Access Code', ...codes.map(c => `"${c.name.replace(/"/g, '""')}",${c.admissionNumber},${c.branch},"${c.className}",${c.accessCode}`)].join('\n')
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
@@ -217,6 +237,18 @@ function Dashboard() {
           {draft.sentences.map((s, i) => <div key={i} className="flex gap-2"><input className={inp} placeholder={`Sentence ${i + 1}`} value={s} onChange={e => setDraft({ ...draft, sentences: draft.sentences.map((x, j) => j === i ? e.target.value : x) })} />
             <Btn v="g" disabled={draft.sentences.length === 1} onClick={() => setDraft({ ...draft, sentences: draft.sentences.filter((_, j) => j !== i) })}>✕</Btn></div>)}
           <Btn v="g" onClick={() => setDraft({ ...draft, sentences: [...draft.sentences, ''] })}>+ Add sentence</Btn>
+          <div className="space-y-2 rounded-2xl border border-brand/20 bg-brand/5 p-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-brand">Write sentences for me</p>
+            <p className="text-xs text-muted">Picks sentences graded for <b>{draft.classes[0] ?? 'the chosen class'}</b> — short and simple for the small classes, longer and more complex for the senior ones. Edit or delete any before publishing.</p>
+            <div className="flex flex-wrap gap-2">
+              <select className={`${inp} flex-1`} aria-label="Theme" value={aiTheme} onChange={e => setAiTheme(e.target.value)}>
+                <option value="">Any theme</option>
+                {THEMES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+              </select>
+              <select className={inp} aria-label="How many" value={aiCount} onChange={e => setAiCount(Number(e.target.value))}>{[3, 5, 8, 10].map(n => <option key={n} value={n}>{n} sentences</option>)}</select>
+              <Btn disabled={aiBusy} onClick={askAi}>{aiBusy ? 'Picking…' : '✨ Suggest'}</Btn>
+            </div>
+          </div>
           <div className="grid grid-cols-2 gap-2"><Btn v="g" onClick={() => publish(false)}>Save draft</Btn><Btn onClick={() => publish(true)}>Review & publish</Btn></div></div>
         <div className="space-y-2">{items.length === 0 && <p className={`${panel} text-center text-sm text-muted`}>No assignments yet. Create the first one.</p>}
           {items.map(a => <div key={a.id} className={`${panel} space-y-2`}>
