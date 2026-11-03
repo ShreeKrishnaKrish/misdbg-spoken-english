@@ -9,7 +9,7 @@ export default function Footer() {
         borderTop: "1px solid #e5e5e5",
       }}
     >
-      © {new Date().getFullYear()} Your Company Name · Developed by Krish
+      © {new Date().getFullYear()} A product of SKK Projects · Developed by Shree Krishna Krish
     </footer>
   );
 }
