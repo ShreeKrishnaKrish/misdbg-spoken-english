@@ -1,7 +1,6 @@
 /* THIS FILE WAS GENERATED AUTOMATICALLY BY PAYLOAD. MODIFY AT YOUR OWN RISK. */
 import config from '@payload-config'
 import '@payloadcms/next/css'
-import Footer from "@/components/Footer";
 import type { ServerFunctionClient } from 'payload'
 import {
   generatePayloadViewport,
