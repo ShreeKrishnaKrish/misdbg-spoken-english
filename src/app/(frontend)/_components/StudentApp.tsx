@@ -6,10 +6,11 @@ import {
   type AssignmentView, type SentenceView, type StudentMatch, type StudentProfile,
 } from '../actions'
 import { SECTIONS, CLASSES, Badge, Btn, BELL, MIC, LOOK, Icon, LogoMark, Logo, Ring } from './ui'
+import DailyGames, { playedToday } from './DailyGames'
 
 // MIS Spoken English student app (installable on Android). Every action is verified on the server.
 
-type Screen = 'splash' | 'login' | 'home' | 'practice' | 'history' | 'progress' | 'profile' | 'alerts'
+type Screen = 'splash' | 'login' | 'home' | 'practice' | 'history' | 'progress' | 'profile' | 'alerts' | 'games'
 
 export default function StudentApp() {
   const [screen, setScreen] = useState<Screen>('splash')
@@ -38,6 +39,7 @@ export default function StudentApp() {
   const [camErr, setCamErr] = useState('')
   const [take, setTake] = useState<string>()
   const [upErr, setUpErr] = useState('')
+  const [gamesDone, setGamesDone] = useState(false)
   const [watch, setWatch] = useState<SentenceView>()
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -225,6 +227,9 @@ export default function StudentApp() {
       failUpload(e instanceof Error && e.message ? e.message : 'Upload failed. Please tap Submit again.')
     }
   }
+  // Read once on the client; localStorage is not available during server rendering.
+  useEffect(() => { setGamesDone(playedToday()) }, [screen])
+
   const openSentence = (assignmentId: string, i: number) => { setSelId(assignmentId); setCur(Math.max(0, i)); setRec('idle'); setUpErr(''); setScreen('practice') }
 
   const field = 'min-h-12 w-full rounded-2xl border border-line bg-bg px-4 text-ink placeholder:text-muted focus:border-brand focus:bg-white focus:outline-none'
@@ -320,6 +325,14 @@ export default function StudentApp() {
               <Btn v="w" className="relative mt-5 flex w-full items-center justify-between" onClick={() => openSentence(homeA.id, Math.max(0, homeA.sentences.findIndex(s => s.status === 'Not Started' || s.status === 'Re-record Requested')))}><span>Continue Practice</span><span>→</span></Btn>
             </div> : <p className={card}>{loadErr || 'No assignments right now. Check back soon.'}</p>}
 
+            {/* Daily puzzles: a small, fresh set every day to keep students opening the app
+                even on days with no new assignment. */}
+            <button onClick={() => setScreen('games')} className="flex w-full animate-[pop_.45s_ease-out_both] items-center gap-3 rounded-3xl border border-line bg-gradient-to-br from-[#fff7e6] to-white p-3.5 text-left shadow-[0_4px_0_#f0e3c8] active:translate-y-1 active:shadow-none">
+              <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#f7b733] to-[#fc913a] text-2xl">🧩</span>
+              <span className="min-w-0 flex-1"><span className="block text-sm font-extrabold text-navy">Daily English puzzles</span><span className="text-xs text-muted">{gamesDone ? 'Done for today — new ones tomorrow' : '5 quick puzzles · changes every day'}</span></span>
+              <span className={`rounded-xl px-3 py-1.5 text-xs font-bold ${gamesDone ? 'bg-ok/10 text-ok' : 'bg-brand text-white'}`}>{gamesDone ? 'Done' : 'Play'}</span>
+            </button>
+
             <div className="flex items-center justify-between"><p className="font-bold text-navy">Sentence progress</p><button onClick={() => setScreen('history')} className="min-h-11 text-xs font-bold text-brand">View all</button></div>
             <div className="space-y-3 [perspective:900px]">{homeA?.sentences.map((s, i) => { const L = LOOK[s.status]; return (
               <button key={s.id} onClick={() => openSentence(homeA.id, i)} style={{ animationDelay: `${0.08 * i}s` }}
@@ -393,6 +406,8 @@ export default function StudentApp() {
               {s.status === 'Re-record Requested' && <Btn v="g" className="mt-3 w-full" onClick={() => openSentence(x.id, x.sentences.indexOf(s))}>Record again</Btn>}
             </div>))}
           </div>}
+
+          {screen === 'games' && me && <DailyGames className={me.className} onExit={() => { setGamesDone(playedToday()); setScreen('home') }} />}
 
           {screen === 'progress' && <div className="space-y-4">
             <div><p className="text-[0.7rem] font-bold tracking-widest text-brand">MY PROGRESS</p><h1 className="text-2xl font-extrabold text-navy">Keep it up, {form.name.split(' ')[0] || 'friend'}</h1></div>

@@ -33,6 +33,25 @@ code alone could not run on Vercel.
 | 13 | Version history was on for every collection, doubling database writes | Off for submissions, videos, accounts and assembly entries |
 | 14 | Service worker could be cached, delaying app updates | `/sw.js` served with `no-store`; basic security headers added |
 
+## v2.3 — Dictation, daily puzzles, security audit page
+- **Dictate sentences:** every sentence row in `/staff` → Assignments now has a
+  mic button, plus one that adds a new spoken sentence to the list. It uses the
+  browser's own speech recognition — no key, no cost, nothing sent to us. Works
+  in Chrome and Edge (Android included); the button simply does not appear in
+  browsers that lack it, so teachers type as before.
+- **Daily English puzzles:** a "Daily English puzzles" card on the student home
+  opens five quick puzzles — unscramble a word, odd one out, fill the blank,
+  and arrange words into a sentence. They are built from the date, so every
+  student in a class gets the same set and it changes at midnight IST, like a
+  newspaper puzzle. Graded into junior (Nursery–3), middle (4–7) and senior
+  (8–10). A day streak is kept on the student's own device. Nothing is stored
+  on the server and there is no cost.
+- **Security audit page:** `/security-check` (admins only, signed in at
+  `/staff`) runs real checks against the running site: HTTPS, secret strength,
+  whether the extra `/admin` lock is on, private video storage, student lockout,
+  how many admin accounts exist, which students are currently locked, cookie
+  settings and data handling. Each row says plainly what to fix.
+
 ## v2.1 — Login lockout, AI sentence help, storage meter
 - **Login security:** 3 wrong access codes now lock that student's account for
   2 hours; even the correct code is refused until it expires. Counted per

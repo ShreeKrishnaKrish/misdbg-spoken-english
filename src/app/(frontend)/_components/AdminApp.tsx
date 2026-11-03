@@ -8,6 +8,7 @@ import {
 } from '../actions'
 import { CLASSES, Badge, Btn, Logo } from './ui'
 import { THEMES } from '@/lib/sentence-bank'
+import { MicButton } from './MicInput'
 
 // MIS Spoken English admin dashboard (desktop/tablet). Every action re-checks the admin session on the server.
 
@@ -235,8 +236,16 @@ function Dashboard() {
             <button className="min-h-10 px-2 text-sm font-semibold text-brand" onClick={() => setDraft({ ...draft, classes: draft.classes.length === CLASSES.length ? [] : [...CLASSES] })}>{draft.classes.length === CLASSES.length ? 'Clear' : 'All classes'}</button></div>
           <p className="text-xs font-bold uppercase text-muted">Sentences</p>
           {draft.sentences.map((s, i) => <div key={i} className="flex gap-2"><input className={inp} placeholder={`Sentence ${i + 1}`} value={s} onChange={e => setDraft({ ...draft, sentences: draft.sentences.map((x, j) => j === i ? e.target.value : x) })} />
+            {/* Dictate straight into this row — useful when a teacher wants to say the sentence
+                aloud the way the students should hear it. */}
+            <MicButton label={`Dictate sentence ${i + 1}`} onText={t => setDraft({ ...draft, sentences: draft.sentences.map((x, j) => j === i ? (x.trim() ? `${x.trim()} ${t}` : t) : x) })} />
             <Btn v="g" disabled={draft.sentences.length === 1} onClick={() => setDraft({ ...draft, sentences: draft.sentences.filter((_, j) => j !== i) })}>✕</Btn></div>)}
-          <Btn v="g" onClick={() => setDraft({ ...draft, sentences: [...draft.sentences, ''] })}>+ Add sentence</Btn>
+          <div className="flex flex-wrap items-center gap-2">
+            <Btn v="g" onClick={() => setDraft({ ...draft, sentences: [...draft.sentences, ''] })}>+ Add sentence</Btn>
+            {/* Speak a new sentence and it is added to the end of the list. */}
+            <MicButton label="Speak a new sentence" onText={t => setDraft({ ...draft, sentences: [...draft.sentences.filter(x => x.trim()), t] })} />
+            <span className="text-xs text-muted">or tap the mic to speak</span>
+          </div>
           <div className="space-y-2 rounded-2xl border border-brand/20 bg-brand/5 p-3">
             <p className="text-xs font-bold uppercase tracking-wider text-brand">Write sentences for me</p>
             <p className="text-xs text-muted">Picks sentences graded for <b>{draft.classes[0] ?? 'the chosen class'}</b> — short and simple for the small classes, longer and more complex for the senior ones. Edit or delete any before publishing.</p>

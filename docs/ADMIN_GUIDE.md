@@ -78,6 +78,13 @@ Optional — pre-fill a class from Excel:
 4. After promotions, import the new list again — existing students are moved
    to their new class, not duplicated.
 
+## Checking the app is healthy
+
+- `/storage-check` — are video uploads working, and how much storage is used.
+- `/security-check` — a plain-language security audit of the live site.
+
+Open either while signed in at `/staff`.
+
 ## Weekly routine (suggested)
 
 | Day | Task |
