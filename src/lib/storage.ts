@@ -33,10 +33,18 @@ function s3() {
   return { client, bucket: c.bucket }
 }
 
-/** A URL the browser can PUT one file to for the next few minutes. */
-export async function signedUploadUrl(key: string, contentType: string, seconds = 600) {
+/**
+ * A URL the browser can PUT one file to for the next few minutes.
+ *
+ * Deliberately does NOT sign a Content-Type. Signing it would force the browser to send a
+ * matching Content-Type header, and the simple CORS presets offered by storage dashboards
+ * (Backblaze B2's web form in particular) do not allow that header — the upload is then
+ * refused before it starts. The file's real type is recorded from the key's extension, which
+ * this server chose, so dropping the header costs nothing.
+ */
+export async function signedUploadUrl(key: string, seconds = 600) {
   const { client, bucket } = s3()
-  return getSignedUrl(client, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType }), { expiresIn: seconds })
+  return getSignedUrl(client, new PutObjectCommand({ Bucket: bucket, Key: key }), { expiresIn: seconds })
 }
 
 /** A URL the browser can GET (play) one file from for the next few minutes. */
@@ -58,6 +66,12 @@ export async function headObject(key: string): Promise<{ size: number; contentTy
     if (status === 404 || status === 403) return null
     throw e
   }
+}
+
+/** Writes one object from the server itself (used by the fallback upload route). */
+export async function putObject(key: string, body: Buffer, contentType: string) {
+  const { client, bucket } = s3()
+  await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType }))
 }
 
 export async function deleteObject(key: string) {

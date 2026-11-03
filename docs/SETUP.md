@@ -8,7 +8,7 @@ Deploying for the first time? Follow **[DEPLOY_VERCEL_GITHUB.md](DEPLOY_VERCEL_G
 | --- | --- | --- |
 | **Admin** (director / IT) | First one: `/admin` "Create first user". More: `/admin` → School access → Admins → Create New | `/admin` and `/staff` |
 | **Teacher** (staff user) | `/admin` → School access → Staff Users → Create New | `/staff` only |
-| **Student** | Registers on first login (school + class + roll number + name). Optional: pre-fill from CSV at `/staff` → Students | Student app `/` (no password: branch + class + roll number) |
+| **Student** | Registers on first login (school + class + roll number + name), given a 4-digit access code on screen. Optional: pre-fill from CSV at `/staff` → Students | Student app `/` (branch + class + roll number + access code) |
 
 Give every teacher their own account, so reviews show who gave the feedback.
 To block a teacher, untick **Active** on their Staff User record.
@@ -21,15 +21,44 @@ To block a teacher, untick **Active** on their Staff User record.
   Vercel → Project → **Logs**, find the message, and open the reset link.
   Create **two** admin accounts so this is rarely needed.
 
+## Admin gate (optional second lock on /admin)
+
+`/admin` already needs an email and password. This adds a second, outer lock so
+the sign-in screen itself can't be found by a stranger or a scanning bot.
+
+1. Generate a value the same way as `PAYLOAD_SECRET` (PowerShell:
+   `[Convert]::ToBase64String((1..48|%{Get-Random -Max 256}))`, or any long
+   random text).
+2. In Vercel → Settings → Environment Variables, add `ADMIN_GATE_KEY` with
+   that value, for Production and Preview. Redeploy.
+3. Visit `https://<your-domain>/admin?key=<that value>` **once**, in the
+   browser you'll use to manage the school (works on a phone too). It sets a
+   private cookie for 180 days and sends you to the normal `/admin` sign-in
+   screen with the key removed from the address bar.
+4. After that, open `/admin` normally — no key needed, until the cookie
+   expires or you clear your browser's cookies, then repeat step 3.
+5. Only share that full link, never written out as "key=...", with other
+   admins over a private channel (not public chat groups). It does not
+   replace each admin's own password — it only hides the door.
+6. To turn this off, delete `ADMIN_GATE_KEY` in Vercel and Redeploy.
+
+This does not affect `/staff` or the student app — they open normally for
+everyone, as before.
+
 ## Managing students
 
 - **Self-registration (default):** the first time a roll number is used in a
-  class, the student types their name and is added automatically.
-- **Wrong name or roll number:** `/admin` → Students → open the student → fix it.
-  If a child registered someone else's roll number, correct the roll number on
-  the wrong record so the real student can log in.
+  class, the student types their name, is added automatically, and is shown a
+  4-digit access code once. They need their roll number **and** that code
+  together every later login — a roll number alone is not enough.
+- **Forgotten access code:** `/admin` → Students → open the student → read or
+  change the **Access code** field, and tell the student privately (not to the
+  whole class).
+- **Wrong name or roll number:** fix it the same way, in `/admin` → Students.
 - **Optional bulk add / promotion:** `/staff` → **Students** → CSV with Name,
-  Roll Number, Branch, Class. Pre-filled students cannot be taken by someone else.
+  Roll Number, Branch, Class. Every student added this way also gets an
+  access code automatically, shown in the import result with a button to
+  download and print them — give each student theirs privately.
 - **New academic year:** roll numbers usually change, so update classes and
   roll numbers (CSV re-import, or edit in `/admin`) before students log in.
 - **Student left:** untick **Active** (keeps their history) rather than deleting.

@@ -16,8 +16,10 @@ No. It only turns on when your child taps record inside the app.
 
 **How does my child log in?**
 They choose their branch and class, then enter their roll number. The first
-time, they also type their name. There are no passwords to remember. Please
-make sure your child uses only their own roll number.
+time, they also type their name and are given a 4-digit access code on
+screen — please help your child write this down and keep it safe, as it is
+needed together with the roll number every time after that. This means a
+classmate cannot see your child's videos just by knowing their roll number.
 
 **Is there a score?**
 Students get practice points: 10 for each submitted sentence and 5 more when

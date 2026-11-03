@@ -22,6 +22,6 @@ export async function POST(req: Request) {
   if ('error' in c) return c.error
 
   const key = `${keyPrefix(c.folder, String(c.assignment.id), String(c.sentence.id))}${randomUUID()}.${extFor(mime)}`
-  const url = await signedUploadUrl(key, mime)
-  return Response.json({ ok: true, key, url, contentType: mime }, { headers: { 'Cache-Control': 'private, no-store' } })
+  const url = await signedUploadUrl(key)
+  return Response.json({ ok: true, key, url }, { headers: { 'Cache-Control': 'private, no-store' } })
 }

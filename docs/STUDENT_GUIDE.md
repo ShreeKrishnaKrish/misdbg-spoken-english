@@ -12,11 +12,16 @@
 2. Tap your **class**.
 3. Type your **roll number** (numbers only, for example `12`).
 4. Tap **Continue**.
-   - **First time:** type your full name and tap **Start practising**.
-   - **Next times:** you see your name — tap **Yes, that's me**.
+   - **First time:** type your full name, tap **Start practising**, and you'll
+     be shown a **4-digit access code** on screen. Write it down somewhere
+     safe, or tell your class teacher so it can be kept for you — you will
+     need your roll number **and** this code together every time after this.
+   - **Next times:** you see your name — type your access code and tap
+     **Yes, that's me**.
 
-You stay logged in for 30 days. Always use your own roll number. If you see
-someone else's name, check your class and roll number, then tell your class teacher.
+You stay logged in for 30 days after that, so you won't need the code again
+until you log out or use a new device. If you forget your code, ask your
+class teacher — only an admin can look it up or give you a new one.
 
 ## Practise
 

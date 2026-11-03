@@ -24,6 +24,10 @@ export default function StudentApp() {
   // True when this roll number is new in the class: the student types their name once.
   const [isNew, setIsNew] = useState(false)
   const [newName, setNewName] = useState('')
+  // The 4-digit code a returning student must also type in.
+  const [code, setCode] = useState('')
+  // Set right after registering: the code to show the student once, before they reach Home.
+  const [newCode, setNewCode] = useState('')
   const [cur, setCur] = useState(0)
   // Which assignment the practice screen is showing. Fixed: previously it always used the newest
   // open assignment, so "Record again" from My Videos opened the wrong sentence for older work.
@@ -88,7 +92,7 @@ export default function StudentApp() {
     const u = new SpeechSynthesisUtterance(t); u.lang = 'en-IN'; u.rate = 0.85
     speechSynthesis.cancel(); speechSynthesis.speak(u)
   }
-  const resetFound = () => { setFound([]); setPick(''); setErr(''); setIsNew(false) }
+  const resetFound = () => { setFound([]); setPick(''); setErr(''); setIsNew(false); setCode('') }
   const find = () => {
     if (!form.branch || !form.cls || !/^\d{1,3}$/.test(form.adm.trim())) return setErr('Please choose your school and class, then type your roll number (numbers only, e.g. 12).')
     setChecking(true); setErr('')
@@ -103,15 +107,17 @@ export default function StudentApp() {
     registerStudent({ branch: form.branch, className: form.cls, admissionNumber: form.adm.trim(), name: newName })
       .then(r => {
         if (!r.ok) return setErr(r.error)
-        setMe(r.student); setForm(f => ({ ...f, name: r.student.name, adm: '' })); setNewName(''); resetFound(); loadDash(); setScreen('home')
+        // Don't go to Home yet — show the new access code first; "Continue" below finishes sign-in.
+        setMe(r.student); setForm(f => ({ ...f, name: r.student.name, adm: '' })); setNewName(''); resetFound(); setNewCode(r.accessCode)
       })
       .catch(() => setErr('Could not reach the school server. Please try again.'))
       .finally(() => setChecking(false))
   }
   const login = () => {
     if (!pick) return setErr('Please tap your name.')
+    if (code.trim().replace(/\D/g, '').length < 1) return setErr('Please enter your 4-digit access code.')
     setChecking(true); setErr('')
-    confirmStudent({ branch: form.branch, className: form.cls, admissionNumber: form.adm, id: pick })
+    confirmStudent({ branch: form.branch, className: form.cls, admissionNumber: form.adm, id: pick, accessCode: code })
       .then(r => {
         if (!r.ok) return setErr(r.error)
         setMe(r.student); setForm(f => ({ ...f, name: r.student.name, adm: '' })); resetFound(); loadDash(); setScreen('home')
@@ -149,31 +155,74 @@ export default function StudentApp() {
     if (!a || !take) return
     const s = a.sentences[cur]
     setRec('uploading'); setProg(0); setUpErr('')
+    // Keep the error specific so a stuck upload tells the admin what to fix (storage keys, CORS,
+    // internet, etc.) rather than a generic "check your internet" that could mean anything.
     const failUpload = (msg: string, status?: number) => { setUpErr(msg); setRec('preview'); if (status === 401) { setMe(null); setScreen('login') } }
     try {
       const blob = await fetch(take).then(r => r.blob())
+      if (!blob.size) return failUpload('Recording is empty. Please tap Retake and record again.')
       const type = (blob.type || 'video/webm').split(';')[0]
-      // 1) Ask the school server for permission and a one-time upload link.
-      const startRes = await fetch('/student-upload/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: a.id, sentenceId: s.id, mimeType: type, size: blob.size }) })
-      const start: { ok?: boolean; error?: string; url?: string; key?: string; contentType?: string } = await startRes.json().catch(() => ({}))
-      if (!startRes.ok || !start.ok || !start.url || !start.key) return failUpload(start.error || 'Upload failed. Please try again.', startRes.status)
-      // 2) Upload the video straight to private storage. XHR (not fetch) so the student sees real progress.
-      await new Promise<void>((resolve, reject) => {
-        const xhr = new XMLHttpRequest()
-        xhr.open('PUT', start.url!)
-        xhr.setRequestHeader('Content-Type', start.contentType || type)
-        xhr.upload.onprogress = e => { if (e.lengthComputable) setProg(Math.min(95, Math.round((e.loaded / e.total) * 95))) }
-        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(String(xhr.status))))
-        xhr.onerror = () => reject(new Error('network'))
-        xhr.send(blob)
-      })
-      // 3) Tell the school server the upload is complete.
-      const finRes = await fetch('/student-upload/finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: a.id, sentenceId: s.id, key: start.key }) })
-      const fin: { ok?: boolean; error?: string } = await finRes.json().catch(() => ({}))
-      if (!finRes.ok || !fin.ok) return failUpload(fin.error || 'Upload failed. Please try again.', finRes.status)
+
+      // Plan A — upload straight to private storage with a one-time link. Fastest, and the video
+      // never passes through the school's own server.
+      const uploadDirect = async () => {
+        const startRes = await fetch('/student-upload/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: a.id, sentenceId: s.id, mimeType: type, size: blob.size }) })
+        const start: { ok?: boolean; error?: string; url?: string; key?: string } = await startRes.json().catch(() => ({}))
+        if (!startRes.ok || !start.ok || !start.url || !start.key) throw Object.assign(new Error(start.error || `start-${startRes.status}`), { status: startRes.status, fatal: startRes.status === 401 || startRes.status === 403 || startRes.status === 409 })
+        // Send raw bytes rather than the Blob: a Blob makes the browser add its own Content-Type
+        // header, which turns this into a "preflighted" request that the simple CORS presets on
+        // storage dashboards reject. Raw bytes keep it a plain request that those presets allow.
+        const bytes = await blob.arrayBuffer()
+        await new Promise<void>((resolve, reject) => {
+          const xhr = new XMLHttpRequest()
+          xhr.open('PUT', start.url!)
+          xhr.timeout = 120_000
+          xhr.upload.onprogress = e => { if (e.lengthComputable) setProg(Math.min(95, Math.round((e.loaded / e.total) * 95))) }
+          xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`storage-${xhr.status}`)))
+          xhr.onerror = () => reject(new Error('storage-blocked'))
+          xhr.ontimeout = () => reject(new Error('timeout'))
+          xhr.send(bytes)
+        })
+        const finRes = await fetch('/student-upload/finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: a.id, sentenceId: s.id, key: start.key }) })
+        const fin: { ok?: boolean; error?: string } = await finRes.json().catch(() => ({}))
+        if (!finRes.ok || !fin.ok) throw Object.assign(new Error(fin.error || `finish-${finRes.status}`), { status: finRes.status, fatal: true })
+      }
+
+      // Plan B — send the video to the school's own server, which saves it to storage itself.
+      // Used only if Plan A is blocked (usually storage CORS rules that can't be fully set from a
+      // storage dashboard). Slower and size-limited, so it is never the first choice.
+      const viaServer = async () => {
+        setProg(10)
+        const fd = new FormData()
+        fd.append('assignmentId', a.id); fd.append('sentenceId', s.id)
+        fd.append('file', new File([blob], `take.${type.includes('mp4') ? 'mp4' : 'webm'}`, { type }))
+        const res = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+          const xhr = new XMLHttpRequest()
+          xhr.open('POST', '/student-upload/via-server')
+          xhr.timeout = 120_000
+          xhr.upload.onprogress = e => { if (e.lengthComputable) setProg(Math.min(95, 10 + Math.round((e.loaded / e.total) * 85))) }
+          xhr.onload = () => resolve({ status: xhr.status, body: xhr.responseText })
+          xhr.onerror = () => reject(new Error('Could not reach the school server. Check your internet, then tap Submit again.'))
+          xhr.ontimeout = () => reject(new Error('Upload timed out. Try again on a stronger internet connection, or record a shorter video.'))
+          xhr.send(fd)
+        })
+        const out: { ok?: boolean; error?: string } = (() => { try { return JSON.parse(res.body) } catch { return {} } })()
+        if (res.status === 413) throw new Error('The recording is too large to send. Please record a shorter video (about 15 seconds), then tap Submit.')
+        if (!out.ok) throw Object.assign(new Error(out.error || `Upload failed (code ${res.status}). Please tap Submit again.`), { status: res.status })
+      }
+
+      try {
+        await uploadDirect()
+      } catch (e) {
+        const err = e as Error & { status?: number; fatal?: boolean }
+        // Anything the school server itself rejected (not signed in, assignment closed, already
+        // accepted) is final — retrying a different way would not help.
+        if (err.fatal) return failUpload(err.message.startsWith('start-') || err.message.startsWith('finish-') ? 'Could not save the recording. Please tap Submit again.' : err.message, err.status)
+        await viaServer()
+      }
       setProg(100); URL.revokeObjectURL(take); setTake(undefined); stopCam(); setRec('done'); loadDash()
-    } catch {
-      failUpload('Upload failed. Check your internet and tap Submit again.')
+    } catch (e) {
+      failUpload(e instanceof Error && e.message ? e.message : 'Upload failed. Please tap Submit again.')
     }
   }
   const openSentence = (assignmentId: string, i: number) => { setSelId(assignmentId); setCur(Math.max(0, i)); setRec('idle'); setUpErr(''); setScreen('practice') }
@@ -202,9 +251,17 @@ export default function StudentApp() {
             {footer}
           </div>}
 
-          {screen === 'login' && <div className="space-y-5">
+          {screen === 'login' && (newCode ? <div className="space-y-5">
             <Logo />
-            <div><h1 className="text-[1.75rem] font-extrabold text-navy">Student Login</h1><p className="text-sm text-muted">Three quick steps to start practising.</p></div>
+            <div className="space-y-3 rounded-3xl border-2 border-brand bg-brand/5 p-5 text-center">
+              <p className="text-xs font-bold uppercase tracking-wider text-brand">Your access code</p>
+              <p className="text-5xl font-black tracking-[0.25em] text-navy">{newCode}</p>
+              <p className="text-sm text-muted">Write this down somewhere safe, or tell your class teacher so it can be saved for you. Every time you log in, you will need your roll number <b>and</b> this code together.</p>
+            </div>
+            <Btn onClick={() => { setNewCode(''); loadDash(); setScreen('home') }} className="w-full">I've written it down — Continue →</Btn>
+          </div> : <div className="space-y-5">
+            <Logo />
+            <div><h1 className="text-[1.75rem] font-extrabold text-navy">Student Login</h1><p className="text-sm text-muted">Quick steps to start practising.</p></div>
             <div>{step(1, 'My school')}<div className="grid grid-cols-2 gap-2">{['Laxmipur', 'BMP'].map(b => <button key={b} className={chip(form.branch === b)} onClick={() => { setForm({ ...form, branch: b }); resetFound() }}>{b}</button>)}</div></div>
             <div>{step(2, 'My class')}<div className="grid grid-cols-4 gap-2">{CLASSES.map(c => <button key={c} className={chip(form.cls === c)} onClick={() => { setForm({ ...form, cls: c }); resetFound() }}>{c.replace('Class ', '')}</button>)}</div></div>
             {SECTIONS.length > 1 && <div>{step(0, 'My section')}<div className="grid grid-cols-4 gap-2">{SECTIONS.map(c => <button key={c} className={chip(form.section === c)} onClick={() => setForm({ ...form, section: c })}>{c}</button>)}</div></div>}
@@ -212,24 +269,31 @@ export default function StudentApp() {
               <input className={field} placeholder="Roll number, e.g. 12" inputMode="numeric" pattern="[0-9]*" maxLength={3} value={form.adm} onChange={e => { setForm({ ...form, adm: e.target.value.replace(/\D/g, '').slice(0, 3) }); if (found.length || isNew) resetFound() }} onKeyDown={e => e.key === 'Enter' && find()} /></div>
             {isNew && <div className="animate-[pop_.35s_ease-out_both] space-y-2 rounded-3xl border border-brand/20 bg-brand/5 p-4">
               <p className="text-xs font-bold uppercase tracking-wider text-brand">First time? Welcome!</p>
-              <p className="text-sm text-muted">Roll number {form.adm} in {form.cls} ({form.branch}) is new. Type your full name once — next time only the roll number is needed.</p>
+              <p className="text-sm text-muted">Roll number {form.adm} in {form.cls} ({form.branch}) is new. Type your full name once — you'll then be given a 4-digit access code to keep.</p>
               <input className={field} placeholder="Your full name" autoComplete="name" autoCapitalize="words" maxLength={60} value={newName} onChange={e => setNewName(e.target.value)} onKeyDown={e => e.key === 'Enter' && register()} />
               <p className="text-xs text-muted">Check your class and roll number carefully before you continue.</p>
             </div>}
-            {found.length > 0 && <div className="animate-[pop_.35s_ease-out_both] rounded-3xl border border-brand/20 bg-brand/5 p-4">
-              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-brand">{found.length === 1 ? 'Is this you?' : 'Tap your name'}</p>
-              <div className="space-y-2">{found.map(m => <button key={m.id} onClick={() => setPick(m.id)} className={`flex min-h-14 w-full items-center gap-3 rounded-2xl border px-3 text-left transition ${pick === m.id ? 'border-brand bg-white shadow-[0_3px_0_#2a5fd0]' : 'border-line bg-white'}`}>
-                <span className="grid size-10 place-items-center rounded-full bg-gradient-to-br from-brand to-cyan text-sm font-extrabold text-white">{m.display.split(' ').map(w => w[0]).join('').slice(0, 2)}</span>
-                <span className="flex-1 text-lg font-extrabold text-navy">{m.display}</span>
-                {pick === m.id && <span className="grid size-6 place-items-center rounded-full bg-brand text-white"><Icon d="M5 12l5 5 9-10" className="size-4" /></span>}</button>)}</div>
+            {found.length > 0 && <div className="animate-[pop_.35s_ease-out_both] space-y-3 rounded-3xl border border-brand/20 bg-brand/5 p-4">
+              <div>
+                <p className="mb-2 text-xs font-bold uppercase tracking-wider text-brand">{found.length === 1 ? 'Is this you?' : 'Tap your name'}</p>
+                <div className="space-y-2">{found.map(m => <button key={m.id} onClick={() => setPick(m.id)} className={`flex min-h-14 w-full items-center gap-3 rounded-2xl border px-3 text-left transition ${pick === m.id ? 'border-brand bg-white shadow-[0_3px_0_#2a5fd0]' : 'border-line bg-white'}`}>
+                  <span className="grid size-10 place-items-center rounded-full bg-gradient-to-br from-brand to-cyan text-sm font-extrabold text-white">{m.display.split(' ').map(w => w[0]).join('').slice(0, 2)}</span>
+                  <span className="flex-1 text-lg font-extrabold text-navy">{m.display}</span>
+                  {pick === m.id && <span className="grid size-6 place-items-center rounded-full bg-brand text-white"><Icon d="M5 12l5 5 9-10" className="size-4" /></span>}</button>)}</div>
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs font-bold uppercase tracking-wider text-brand">My access code</p>
+                <input className={field} placeholder="4-digit access code" inputMode="numeric" pattern="[0-9]*" maxLength={4} autoComplete="off" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 4))} onKeyDown={e => e.key === 'Enter' && login()} />
+                <p className="text-xs text-muted">The code you were given when you first registered. Ask your class teacher if you've forgotten it.</p>
+              </div>
             </div>}
             {err && <p role="alert" className="rounded-2xl border border-err/30 bg-err/10 p-3 text-sm text-err">{err}</p>}
-            {found.length ? <Btn onClick={login} disabled={checking || !pick} className="w-full">{checking ? 'Signing in…' : "Yes, that's me →"}</Btn>
+            {found.length ? <Btn onClick={login} disabled={checking || !pick || !code.trim()} className="w-full">{checking ? 'Signing in…' : "Yes, that's me →"}</Btn>
               : isNew ? <Btn onClick={register} disabled={checking || !newName.trim()} className="w-full">{checking ? 'Saving…' : 'Start practising →'}</Btn>
               : <Btn onClick={find} disabled={checking} className="w-full">{checking ? 'Finding you…' : 'Continue →'}</Btn>}
-            <p className="text-center text-xs text-muted">{found.length ? 'Not your name? Check your class and roll number. If someone else used your roll number, tell your class teacher.' : 'Use the roll number your class teacher gave you.'}</p>
+            <p className="text-center text-xs text-muted">{found.length ? 'Someone else\u2019s name, or forgotten your code? Tell your class teacher.' : 'Use the roll number your class teacher gave you.'}</p>
             {footer}
-          </div>}
+          </div>)}
 
           {screen === 'home' && <div className="space-y-5">
             <div className="flex items-center justify-between"><Logo /><div className="flex items-center gap-2">
@@ -281,19 +345,21 @@ export default function StudentApp() {
             </div>
             {s.feedback && s.status === 'Re-record Requested' && <p className="rounded-2xl border border-warn/30 bg-warn/10 p-3 text-sm text-ink"><b>Teacher:</b> {s.feedback}</p>}
 
-            <div className="relative mx-auto grid size-56 place-items-center">
-              <div className="absolute -inset-4 rounded-full border border-brand/10" />
-              <div className={`absolute inset-0 rounded-full ${rec === 'recording' ? 'animate-spin bg-[conic-gradient(from_0deg,#3978F6,#55D6E8,#3978F6)] [animation-duration:3s]' : 'bg-gradient-to-br from-brand/30 to-cyan/30'}`} />
-              {rec === 'recording' && <div className="absolute -inset-2 animate-ping rounded-full border-2 border-err/40" />}
-              <div className="absolute inset-[6px] overflow-hidden rounded-full bg-bg shadow-[inset_0_8px_24px_rgba(16,26,53,.15)]">
+            {/* Big portrait "reel" frame: fills the width and uses a 9:16 shape, like the short
+                videos students are used to, so recording feels familiar rather than like a form. */}
+            <div className="relative mx-auto w-full max-w-[22rem]">
+              <div className={`relative aspect-[9/16] max-h-[56vh] w-full overflow-hidden rounded-[1.75rem] bg-navy2 shadow-[0_10px_30px_-12px_rgba(16,26,53,.55)] ring-4 ${rec === 'recording' ? 'ring-err/70' : 'ring-brand/25'}`}>
                 {showCam ? <video ref={videoRef} playsInline loop={rec === 'preview'} className={`size-full object-cover ${rec !== 'preview' ? '-scale-x-100' : ''}`} />
-                  : <div className="grid size-full place-items-center p-6 text-center text-xs font-semibold text-muted">{rec === 'uploading' ? <div><div className="text-4xl font-extrabold text-brand">{prog}%</div>Uploading securely…</div>
-                    : rec === 'done' ? <div className="flex flex-col items-center gap-2 text-ok"><span className="grid size-16 animate-[pop_.4s_ease-out_both] place-items-center rounded-full bg-gradient-to-br from-[#3fd19c] to-ok text-white shadow-[0_4px_0_#178a62]"><Icon d="M5 12l5 5 9-10" className="size-8" /></span><b className="text-base">Submitted</b></div>
-                    : s.status === 'Accepted' ? <div className="text-ok"><b>Accepted by your teacher</b></div>
-                    : <div className="flex flex-col items-center gap-2"><span className="grid size-14 place-items-center rounded-full bg-white text-brand shadow-[0_3px_0_#e5eaf3]"><Icon d="M15 10l5-3v10l-5-3M3 6h12v12H3z" className="size-6" /></span>Your front camera appears here</div>}</div>}
+                  : <div className="grid size-full place-items-center p-6 text-center text-sm font-semibold text-white/70">{rec === 'uploading' ? <div className="w-full px-6"><div className="text-5xl font-extrabold text-white">{prog}%</div><div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/20"><div className="h-full rounded-full bg-gradient-to-r from-cyan to-white transition-all duration-300" style={{ width: `${prog}%` }} /></div><p className="mt-3">Uploading securely…</p></div>
+                    : rec === 'done' ? <div className="flex flex-col items-center gap-3 text-white"><span className="grid size-20 animate-[pop_.4s_ease-out_both] place-items-center rounded-full bg-gradient-to-br from-[#3fd19c] to-ok shadow-[0_4px_0_#178a62]"><Icon d="M5 12l5 5 9-10" className="size-10" /></span><b className="text-lg">Submitted</b></div>
+                    : s.status === 'Accepted' ? <div className="flex flex-col items-center gap-3 text-white"><span className="grid size-20 place-items-center rounded-full bg-ok/20 text-ok"><Icon d="M5 12l5 5 9-10" className="size-10" /></span><b className="text-lg">Accepted by your teacher</b></div>
+                    : <div className="flex flex-col items-center gap-3"><span className="grid size-16 place-items-center rounded-full bg-white/10 text-white"><Icon d="M15 10l5-3v10l-5-3M3 6h12v12H3z" className="size-8" /></span>Your camera appears here</div>}</div>}
+                {/* Overlays sit on top of the video, the way a camera app shows them. */}
+                {rec === 'recording' && <span className="absolute left-1/2 top-4 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-err px-3 py-1.5 text-xs font-bold text-white shadow-lg"><span className="size-2 animate-pulse rounded-full bg-white" />0:{String(secs).padStart(2, '0')}</span>}
+                {rec === 'preview' && <span className="absolute left-1/2 top-4 -translate-x-1/2 rounded-full bg-brand px-3 py-1.5 text-xs font-bold text-white shadow-lg">Preview</span>}
+                {showCam && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/45 to-transparent" />}
+                {showCam && <p className="pointer-events-none absolute inset-x-0 bottom-3 px-4 text-center text-sm font-bold leading-snug text-white drop-shadow-[0_2px_4px_rgba(0,0,0,.6)]">“{s.text}”</p>}
               </div>
-              {rec === 'recording' && <span className="absolute -bottom-2 rounded-full bg-err px-3 py-1 text-xs font-bold text-white shadow-lg">● 0:{String(secs).padStart(2, '0')}</span>}
-              {rec === 'preview' && <span className="absolute -bottom-2 rounded-full bg-brand px-3 py-1 text-xs font-bold text-white shadow-lg">Preview</span>}
             </div>
             {camErr && <p className="rounded-2xl bg-err/10 p-3 text-sm text-err">{camErr}</p>}
             {upErr && <p role="alert" className="rounded-2xl bg-err/10 p-3 text-sm text-err">{upErr}</p>}

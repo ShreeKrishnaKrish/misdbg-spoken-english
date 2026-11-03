@@ -109,15 +109,39 @@ function Dashboard() {
   const importCsv = async (file?: File) => {
     if (!file) return
     setImporting(true); setImported(null); setMsg(null)
+    // A full school's list is sent to the server in small pieces, one request at a time, so no
+    // single request runs too long. Each piece that succeeds is saved for good straight away, so
+    // if something interrupts the process partway, nothing already done is lost — choosing the
+    // same file again simply carries on from there (already-added students are recognised and skipped).
+    const text = await file.text()
+    const total: ImportResult = { created: 0, updated: 0, unchanged: 0, errors: [], codes: [] }
+    let offset = 0
     try {
-      const g = guard(await importStudents(await file.text()))
-      if (g) { setImported(g.result); setMsg({ ok: true, text: `Import finished: ${g.result.created} added, ${g.result.updated} updated, ${g.result.unchanged} already up to date.` }); loadOverview() }
-    } catch { setMsg({ ok: false, text: 'Import failed. Check your internet connection and try again.' }) }
-    finally { setImporting(false) }
+      for (;;) {
+        const g = guard(await importStudents(text, offset))
+        if (!g) return
+        total.created += g.result.created; total.updated += g.result.updated; total.unchanged += g.result.unchanged
+        total.errors.push(...g.result.errors); total.codes.push(...g.result.codes)
+        setImported({ ...total })
+        const soFar = Math.min(g.nextOffset, g.totalRows)
+        setMsg({ ok: true, text: g.done ? `Import finished: ${total.created} added, ${total.updated} updated, ${total.unchanged} already up to date.` : `Importing… ${soFar} of ${g.totalRows} checked so far (${total.created} added).` })
+        if (g.done) { loadOverview(); break }
+        offset = g.nextOffset
+      }
+    } catch {
+      setMsg({ ok: false, text: `Paused after a connection problem — ${total.created} added, ${total.updated} updated so far. Choose the same file again to continue from where it left off (already-added students won't be repeated).` })
+      loadOverview()
+    } finally { setImporting(false) }
   }
   const downloadTemplate = () => {
     const url = URL.createObjectURL(new Blob([CSV_TEMPLATE], { type: 'text/csv' }))
     const link = document.createElement('a'); link.href = url; link.download = 'students-template.csv'; link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  const downloadCodes = (codes: ImportResult['codes']) => {
+    const csv = ['Name,Roll Number,Branch,Class,Access Code', ...codes.map(c => `"${c.name.replace(/"/g, '""')}",${c.admissionNumber},${c.branch},"${c.className}",${c.accessCode}`)].join('\n')
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+    const link = document.createElement('a'); link.href = url; link.download = 'student-access-codes.csv'; link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   const toggle = (list: string[], v: string) => list.includes(v) ? list.filter(x => x !== v) : [...list, v]
@@ -205,11 +229,11 @@ function Dashboard() {
       {tab === 'Students' && <div className="grid gap-6 lg:grid-cols-2">
         <div className={`${panel} space-y-3`}>
           <p className="font-bold">Students</p>
-          <p className="text-sm text-muted">Students register themselves: on first login they choose school and class, type their roll number and their name. Fix a wrong name or roll number in <b>/admin → Students</b>.</p>
+          <p className="text-sm text-muted">Each student needs their roll number <b>and</b> a 4-digit access code to log in — a roll number alone is not enough, so a classmate can't open someone else's account. Students who register themselves (first login: school, class, roll number, name) are given a code on screen automatically. Fix a wrong name, roll number or code in <b>/admin → Students</b>.</p>
           <p className="pt-2 font-bold">Optional: add a whole class from Excel / CSV</p>
           <ol className="list-decimal space-y-1 pl-5 text-sm text-muted">
             <li>Keep four columns: <b>Name</b>, <b>Roll Number</b>, <b>Branch</b> (Laxmipur or BMP) and <b>Class</b> (Nursery, LKG, UKG, Class 1 … Class 10, or just 1–10).</li>
-            <li>Save it as <b>CSV</b> and choose the file below. Pre-filled students only need their roll number to log in, and no one else can take their roll number first.</li>
+            <li>Save it as <b>CSV</b> and choose the file below. Every student added this way gets their own access code too — shown below the import result, with a button to download and print them.</li>
           </ol>
           <div className="flex flex-wrap gap-2">
             <label className={`inline-flex min-h-12 cursor-pointer items-center rounded-2xl bg-gradient-to-b from-[#5a8ff9] to-brand px-5 font-bold text-white shadow-[0_4px_0_#2a5fd0] ${importing ? 'pointer-events-none opacity-40' : ''}`}>
@@ -225,6 +249,12 @@ function Dashboard() {
           {!imported ? <p className="text-muted">No import yet in this session. Active students right now: <b>{stats?.students ?? '…'}</b></p> : <>
             <div className="grid grid-cols-3 gap-2 text-center">{([['Added', imported.created, 'text-ok'], ['Updated', imported.updated, 'text-brand'], ['Unchanged', imported.unchanged, 'text-muted']] as const).map(([k, v, c]) => <div key={k} className="rounded-2xl bg-bg p-3"><div className={`text-2xl font-black ${c}`}>{v}</div><div className="text-xs text-muted">{k}</div></div>)}</div>
             {imported.errors.length > 0 && <div className="rounded-2xl bg-err/10 p-3 text-xs text-err"><p className="mb-1 font-bold">Rows skipped ({imported.errors.length}{imported.errors.length >= 50 ? '+' : ''}):</p><ul className="list-disc space-y-0.5 pl-4">{imported.errors.map(e => <li key={e}>{e}</li>)}</ul></div>}
+            {imported.codes.length > 0 && <div className="space-y-2 rounded-2xl bg-brand/5 p-3">
+              <div className="flex items-center justify-between gap-2"><p className="font-bold text-brand">Access codes for {imported.codes.length} new student{imported.codes.length === 1 ? '' : 's'}</p>
+                <Btn v="g" onClick={() => downloadCodes(imported.codes)}>Download as CSV</Btn></div>
+              <p className="text-xs text-muted">Each student needs their own code, together with their roll number, to log in. Give each one theirs privately — write it on a slip of paper or tell them one at a time, not displayed to the whole class.</p>
+              <div className="max-h-64 space-y-1 overflow-y-auto">{imported.codes.map(c => <div key={`${c.branch}-${c.className}-${c.admissionNumber}`} className="flex items-center justify-between rounded-xl bg-white px-3 py-2"><span>{c.name} <span className="text-muted">· {c.className} · Roll {c.admissionNumber}</span></span><span className="font-mono text-base font-black tracking-widest text-navy">{c.accessCode}</span></div>)}</div>
+            </div>}
           </>}
         </div>
       </div>}
@@ -238,7 +268,7 @@ function Dashboard() {
               <span className="grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand to-cyan text-white">▶</span>
               <span className="min-w-0 flex-1"><b className="block truncate">{q.studentName}</b><span className="block truncate text-xs text-muted">{q.className} · v{q.version} · {q.sentence}</span></span>{queueFilter === 'all' && <Badge s={q.status} />}</button>)}</div>
           <div className="grid place-items-center rounded-3xl bg-gradient-to-br from-navy to-navy2 p-6 shadow-[0_30px_60px_-30px_rgba(16,26,53,.8)]">
-            {current.videoUrl ? <video key={current.videoUrl} src={current.videoUrl} controls playsInline className="aspect-square w-full max-w-md rounded-full bg-black object-cover ring-8 ring-cyan/50" /> : <p className="text-sm text-white/60">Video unavailable.</p>}
+            {current.videoUrl ? <video key={current.videoUrl} src={current.videoUrl} controls playsInline className="aspect-[9/16] max-h-[60vh] w-auto rounded-3xl bg-black object-cover ring-4 ring-cyan/50" /> : <p className="max-w-xs text-center text-sm text-white/60">{current.status === 'Accepted' ? 'This video was deleted after it was accepted, to save storage space. The score and feedback are kept.' : 'Video unavailable.'}</p>}
           </div>
           <div className={`${panel} space-y-3 text-sm`}>
             <div className="flex items-center justify-between gap-2"><p className="font-bold">{current.studentName}</p><Badge s={current.status} /></div>
@@ -248,7 +278,7 @@ function Dashboard() {
             {current.reviewedAt && <p className="text-xs text-muted">Reviewed {current.reviewedAt}{current.reviewer && ` by ${current.reviewer}`}{current.feedback && `: “${current.feedback}”`}</p>}
             {current.status === 'Submitted' && <>
               <textarea className={`${inp} min-h-24 py-2`} placeholder="Feedback (required to request re-recording)" value={fb} onChange={e => setFb(e.target.value)} />
-              <div className="grid grid-cols-2 gap-2"><Btn onClick={() => review('accepted')}>Accept</Btn><Btn v="g" disabled={!fb.trim()} onClick={() => review('rerecord')}>Re-record</Btn></div></>}
+              <div className="grid grid-cols-2 gap-2"><Btn onClick={() => confirm(`Accept ${current.studentName}'s recording?\n\nThe video file will be deleted to save storage space. The student's progress and your feedback are kept.`) && review('accepted')}>Accept</Btn><Btn v="g" disabled={!fb.trim()} onClick={() => review('rerecord')}>Re-record</Btn></div></>}
           </div>
         </div>}
       </div>}

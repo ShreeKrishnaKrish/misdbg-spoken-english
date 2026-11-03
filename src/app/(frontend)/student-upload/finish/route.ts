@@ -1,5 +1,5 @@
 import { deleteObject, headObject } from '@/lib/storage'
-import { MAX_VIDEO_BYTES, baseMime, checkStudentSentence, fail, keyPrefix } from '@/lib/uploads'
+import { MAX_VIDEO_BYTES, checkStudentSentence, fail, keyPrefix, mimeForKey } from '@/lib/uploads'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,10 +16,12 @@ export async function POST(req: Request) {
 
   const obj = await headObject(key)
   if (!obj) return fail('The upload did not finish. Please tap Submit again.', 400)
-  const mime = baseMime(obj.contentType)
-  if (!mime.startsWith('video/') || obj.size === 0 || obj.size > MAX_VIDEO_BYTES) {
+  // The type comes from the key this server generated, not from the uploaded object's own
+  // headers, which the browser no longer sets (see signedUploadUrl).
+  const mime = mimeForKey(key)
+  if (obj.size === 0 || obj.size > MAX_VIDEO_BYTES) {
     await deleteObject(key).catch(() => {})
-    return fail(obj.size > MAX_VIDEO_BYTES ? 'The recording is too large. Please keep it under 30 seconds.' : 'Only video recordings can be uploaded.', 400)
+    return fail(obj.size > MAX_VIDEO_BYTES ? 'The recording is too large. Please keep it under 30 seconds.' : 'The recording was empty. Please record again.', 400)
   }
 
   // A double-tap on Submit must not create two versions for the same file.

@@ -51,9 +51,10 @@ git push -u origin main
 3. On the new bucket, copy the **Endpoint**, e.g. `s3.eu-central-003.backblazeb2.com`.
 4. Click **Lifecycle Settings** → **Keep only the last version of the file** → Update.
    (Otherwise deleted videos are kept as hidden old versions and still use space.)
-5. Click **CORS Rules** → **Share everything in this bucket with this one origin**
-   → enter your site address, e.g. `https://mis-spoken-english.vercel.app` →
-   apply to **S3 Compatible API** (or both APIs) → **Update CORS Rules**.
+5. Click **CORS Rules** → **Share everything in this bucket with all HTTPS
+   origins** → apply to **Both** APIs → **Update CORS Rules**. (The bucket stays
+   Private; this only controls which pages may *attempt* an upload. Files are
+   still readable only through the short-lived signed links the app issues.)
 6. Left menu **Application Keys → Add a New Application Key**:
    - Name: `mis-app`; Allow access to Bucket: your bucket only
    - Type of Access: **Read and Write** → **Create New Key**
@@ -134,7 +135,9 @@ website sits next to the database.
    school admin email and a strong password. This is the main admin account.
 2. Open `https://<your-site>/staff` and sign in with the **same** email and password.
 3. Students register themselves on first login (school + class + roll number +
-   name). Importing a class list is optional (see below).
+   name) and are shown a 4-digit access code once, which they need together
+   with their roll number every later login. Importing a class list is
+   optional (see below); either way, every student ends up with their own code.
 4. Teachers: in `/admin` → **School access → Staff Users → Create New** give
    each teacher their own email and password. Teachers can use `/staff`
    but cannot open `/admin`.
@@ -148,7 +151,9 @@ child can register someone else's roll number first.
 - Use the school's Excel roster with the columns **Name, Roll Number, Branch,
   Class**, then **File → Save As → CSV**, and import it at `/staff` → **Students**.
 - Branch must be `Laxmipur` or `BMP`. Class can be `Class 6`, `6`, `VI`,
-  `Nursery`, `LKG` or `UKG`.
+  `Nursery`, `LKG` or `UKG`. Access codes are generated automatically and
+  shown in the import result for you to download and hand out privately —
+  there is no Access Code column to fill in.
 - Importing the same file again later updates classes (promotions) instead of
   creating duplicates. Rows with problems are listed so you can fix them.
 
@@ -219,8 +224,9 @@ without a new Play Store release.
      has none).
    - **Data safety:** see `android/README.md`.
    - **App access:** sign-in is required, so give Google a **test student**
-     (branch, class, roll number) — e.g. tell Google to use Laxmipur, Class 6,
-     roll number `999` and the name "Test Student" on first login.
+     (branch, class, roll number, access code) — e.g. tell Google to register
+     with Laxmipur, Class 6, roll number `999` and the name "Test Student" on
+     first login, and to use the access code the app then shows on screen.
 7. When testing is done, **Promote release → Production**. Google's review
    usually takes a few days.
 

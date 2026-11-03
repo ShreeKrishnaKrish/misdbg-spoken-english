@@ -37,7 +37,7 @@ Each assignment in the list has these buttons:
    - **Accept:** the student sees a green "Accepted" badge.
    - **Re-record:** write short, kind feedback (for example "Please speak a
      little more slowly"). The student is notified and can record again.
-3. Once accepted, a video cannot be replaced.
+3. Once accepted, a video cannot be replaced, and the video file is deleted to free storage space. The student's progress, your feedback and all reports are kept.
 4. If a student records again before you review, the older video is marked
    **Replaced** and leaves the queue, so you always review the newest one.
 
@@ -56,8 +56,12 @@ Each assignment in the list has these buttons:
 ## Students
 
 Students register themselves: on first login they choose school and class,
-type their roll number and their name. Fix a wrong name or roll number in
-`/admin` → Students.
+type their roll number and their name, and are shown a 4-digit **access
+code** once on screen. They need their roll number **and** that code
+together every later login, so a classmate who only knows the roll number
+cannot open their account. If a student forgets their code, open `/admin` →
+Students → their record → read or reset the **Access code** field, and tell
+them privately. Fix a wrong name or roll number there too.
 
 Optional — pre-fill a class from Excel:
 
@@ -65,8 +69,12 @@ Optional — pre-fill a class from Excel:
    (optional **Active** column: "No" switches a student off).
 2. Save it as **CSV** and click **Choose CSV file**. **Download template**
    gives an example file.
-3. The result shows how many students were added, updated or unchanged, and
-   lists any rows that were skipped with the reason.
+3. For a large file, it shows progress ("Importing… 120 of 398 checked so far") and keeps
+   going on its own in small pieces — no need to wait on one screen without feedback.
+   The result shows how many were added, updated or unchanged, and lists any rows
+   that were skipped with the reason. If your connection drops partway, choosing
+   the same file again continues from where it left off; nothing already saved is lost
+   or duplicated.
 4. After promotions, import the new list again — existing students are moved
    to their new class, not duplicated.
 

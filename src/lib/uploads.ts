@@ -3,11 +3,22 @@ import { getPayloadClient } from './payload'
 import { STUDENT_COOKIE, readCookie, verifyStudentToken } from './student-session'
 
 export const MAX_VIDEO_BYTES = 60 * 1024 * 1024
+// The fallback route passes the file through the server, so it is bound by the hosting
+// platform's request-body limit (Vercel: ~4.5 MB). Kept a little under that.
+export const MAX_VIA_SERVER_BYTES = 4 * 1024 * 1024
 export const fail = (error: string, status = 400) => Response.json({ ok: false, error }, { status, headers: { 'Cache-Control': 'private, no-store' } })
 
 const EXT: Record<string, string> = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/x-matroska': 'mkv', 'video/3gpp': '3gp' }
 export const baseMime = (t: unknown) => (typeof t === 'string' ? t.split(';')[0].trim().toLowerCase() : '')
 export const extFor = (mime: string) => EXT[mime] ?? 'webm'
+/**
+ * The video type, worked out from the extension this server put in the key at the start of the
+ * upload. The browser does not send a Content-Type header (see signedUploadUrl), so the stored
+ * object's own type is unreliable — but the key was built here from an already-validated type,
+ * so it is the trustworthy source.
+ */
+const MIME_BY_EXT: Record<string, string> = Object.fromEntries(Object.entries(EXT).map(([mime, ext]) => [ext, mime]))
+export const mimeForKey = (key: string) => MIME_BY_EXT[key.split('.').pop()?.toLowerCase() ?? ''] ?? 'video/webm'
 const slug = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x'
 /**
  * Each student's private folder in the bucket, e.g.
