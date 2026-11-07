@@ -1,10 +1,11 @@
 .footer {
   width: 100%;
   padding: 20px;
-  background: #0f172a;
-  color: white;
+  background: #ffffff;
+  color: #7184AF;
   text-align: center;
   font-size: 13px;
+  border-top: 1px solid #E2EAF7;
 }
 
 .footer p {
@@ -12,5 +13,10 @@
 }
 
 .footer strong {
-  color: #38bdf8;
+  color: #3979F6;
+  font-weight: 600;
+}
+
+.footer strong:hover {
+  color: #2563EB;
 }
