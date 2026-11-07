@@ -1,4 +1,5 @@
 import React from 'react'
+import Footer from "@/components/Footer";
 import type { Metadata, Viewport } from 'next'
 import './styles.css'
 
@@ -27,7 +28,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-white text-zinc-950 antialiased">{children}</body>
+      <body className="min-h-screen bg-white text-zinc-950 antialiased">{children}<Footer /></body>
     </html>
   )
 }
