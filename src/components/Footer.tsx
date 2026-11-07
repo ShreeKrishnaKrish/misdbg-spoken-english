@@ -5,7 +5,7 @@ export default function Footer() {
     <footer className="footer">
       <p>
          © {new Date().getFullYear()}
-         Designed & Developed by
+          Designed & Developed by
         <strong> Shree Krishna Krish</strong>
       </p>
     </footer>
