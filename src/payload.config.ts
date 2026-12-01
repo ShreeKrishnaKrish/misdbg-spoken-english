@@ -1,3 +1,9 @@
+// =========================================================
+// iYUKNAVA · Spoken English · Developed by Shree Krishna Krish
+// =========================================================
+// =========================================================
+// iYUKNAVA · Spoken English · Developed by Shree Krishna Krish
+// =========================================================
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { buildConfig } from 'payload'
@@ -10,6 +16,7 @@ import { Assignments } from './collections/Assignments'
 import { Submissions } from './collections/Submissions'
 import { SubmissionVideos } from './collections/SubmissionVideos'
 import { AssemblyEntries } from './collections/AssemblyEntries'
+import { Schools } from './collections/Schools'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
@@ -23,14 +30,14 @@ export default buildConfig({
   serverURL: process.env.NEXT_PUBLIC_SITE_URL || undefined,
   admin: {
     user: Admins.slug,
-    meta: { titleSuffix: ' · MIS Spoken English' },
+    meta: { titleSuffix: ' · Spoken English · iYUKNAVA' },
     importMap: { baseDir: path.resolve(dirname) },
   },
   i18n: {
     fallbackLanguage: 'en',
     supportedLanguages: { en: adminLanguage },
   },
-  collections: [Admins, StaffUsers, Students, Assignments, Submissions, SubmissionVideos, AssemblyEntries],
+  collections: [Schools, Admins, StaffUsers, Students, Assignments, Submissions, SubmissionVideos, AssemblyEntries],
   db: postgresAdapter({
     pool: {
       connectionString: process.env.DATABASE_URI || process.env.DATABASE_URL || '',

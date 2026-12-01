@@ -1,4 +1,12 @@
 'use server'
+// =========================================================
+// iYUKNAVA · Spoken English · Developed by Shree Krishna Krish
+// ---------------------------------------------------------
+// Server actions for the student app and the /staff dashboard.
+// Multi-school: a student's school comes from the web address / school
+// link at login and from their own record afterwards; a teacher's school
+// comes from their account. Every query is limited to that one school.
+// =========================================================
 
 import { randomInt } from 'crypto'
 import { cookies, headers } from 'next/headers'
@@ -10,8 +18,11 @@ import { STUDENT_COOKIE, STUDENT_MAX_AGE, signStudent, verifyStudentToken } from
 import { currentStaffUser, loginStaffUser, logoutStaffUser } from '@/lib/staff-auth'
 import type { Where } from 'payload'
 import type { Student } from '@/payload-types'
+import { branchCode, branchLabel as labelOf, schoolById, schoolForVisitor, type SchoolCtx } from '@/lib/school'
+import { messageFor, spokenEnglishAccess } from '@/lib/entitlements'
 
-export type Branch = 'Laxmipur' | 'BMP'
+/** A branch as the school names it, e.g. 'Laxmipur'. */
+export type Branch = string
 export type SStatus = 'Not Started' | 'Submitted' | 'Accepted' | 'Re-record Requested'
 export type AdminStatus = SStatus | 'Replaced'
 export type StudentProfile = { id: string; name: string; branch: Branch; className: string; admTail: string }
@@ -25,8 +36,6 @@ type Fail = { ok: false; error: string }
 // needed inside the Figma preview iframe and is unreliable in some Android WebViews.)
 const COOKIE = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/' }
 
-const BRANCHES = { Laxmipur: 'laxmipur', BMP: 'bmp' } as const
-const branchLabel = (b: string): Branch => (b === 'bmp' ? 'BMP' : 'Laxmipur')
 const normAdm = (s: string) => s.toUpperCase().replace(/\s+/g, '')
 /** Roll numbers: "007" and "7" are the same student. Non-numeric values (old imports) compare as text. */
 const normRoll = (s: string) => { const t = normAdm(s); return /^\d+$/.test(t) ? String(Number(t)) : t }
@@ -40,7 +49,7 @@ const TZ = 'Asia/Kolkata'
 const fmt = (d?: string | null) => (d ? new Date(d).toLocaleString('en-IN', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : undefined)
 const due = (d?: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' }) : undefined)
 const videoUrl = (v: unknown) => { const id = idOf(v); return id ? `/video/${id}` : undefined }
-const profileOf = (s: Pick<Student, 'id' | 'name' | 'branch' | 'className' | 'admissionNumber'>): StudentProfile => ({ id: String(s.id), name: s.name, branch: branchLabel(s.branch), className: s.className, admTail: tail(s.admissionNumber) })
+const profileOf = (s: Pick<Student, 'id' | 'name' | 'branch' | 'className' | 'admissionNumber'>, school: SchoolCtx | null): StudentProfile => ({ id: String(s.id), name: s.name, branch: labelOf(school, s.branch), className: s.className, admTail: tail(s.admissionNumber) })
 
 // Per-student login lockout: 3 wrong access codes, then 2 hours locked. Counted against the
 // student record rather than the network address, because a whole class shares one school
@@ -87,7 +96,7 @@ const BAD_CODE = 'Please enter the 4-digit access code you were given.'
 /** Creates a student with a freshly generated, DB-unique access code; retries on the rare clash. */
 async function createStudentWithCode(
   payload: Awaited<ReturnType<typeof getPayloadClient>>,
-  data: { name: string; admissionNumber: string; branch: string; className: string; active: boolean },
+  data: { name: string; admissionNumber: string; branch: string; className: string; active: boolean; school: string },
   opts: { overrideAccess: true } | { overrideAccess: false; user: NonNullable<Awaited<ReturnType<typeof staffUser>>>['user'] } = { overrideAccess: true },
 ) {
   let lastErr: unknown
@@ -101,28 +110,49 @@ async function createStudentWithCode(
   throw lastErr
 }
 
-function parse(input: { branch: string; className: string; admissionNumber: string }) {
+function parse(input: { branch: string; className: string; admissionNumber: string }, school: SchoolCtx) {
   const raw = typeof input?.admissionNumber === 'string' ? input.admissionNumber.trim() : ''
-  const branch = BRANCHES[input?.branch as keyof typeof BRANCHES]
+  const branch = branchCode(school, input?.branch)
   const className = CLASS_OPTIONS.find(c => c === input?.className)
   if (!branch || !className || !ROLL_RE.test(raw) || Number(raw) < 1) return null
-  return { adm: String(Number(raw)), branch, className }
+  return { adm: String(Number(raw)), branch, className, school: school.id }
 }
 const BAD_INPUT = 'Please choose your school and class, then type your roll number (numbers only, e.g. 12).'
 
-async function matches(q: { adm: string; branch: string; className: string }) {
+async function matches(q: { adm: string; branch: string; className: string; school: string }) {
   const payload = await getPayloadClient()
   // Anonymous login lookup: access is bypassed only for this narrow, server-side match.
   const { docs } = await payload.find({
     collection: 'students', overrideAccess: true, depth: 0, pagination: false,
-    where: { and: [{ branch: { equals: q.branch } }, { className: { equals: q.className } }] },
+    where: { and: [{ school: { equals: q.school } }, { branch: { equals: q.branch } }, { className: { equals: q.className } }] },
     select: { name: true, admissionNumber: true, active: true, branch: true, className: true, accessCode: true, failedLogins: true, lockedUntil: true },
   })
   return docs.filter(d => normRoll(d.admissionNumber) === q.adm)
 }
 
+/** The school a visitor is logging in to, or a friendly error if it can't be used right now. */
+async function loginSchool(): Promise<{ school: SchoolCtx } | Fail> {
+  const school = await schoolForVisitor()
+  if (!school || !school.active) return { ok: false, error: 'This school is not available. Please check the link from your school.' }
+  const access = await spokenEnglishAccess(school)
+  if (!access.allowed) return { ok: false, error: messageFor(access, 'student') }
+  return { school }
+}
+
+export type SchoolInfo = { name: string; code: string; branches: Branch[]; paused?: string }
+/** What the student login screen needs: the school's name and branches (never its id or settings). */
+export async function schoolInfo(): Promise<SchoolInfo | null> {
+  const signedIn = await currentStudent()
+  const school = signedIn ? signedIn.school : await schoolForVisitor()
+  if (!school) return null
+  const access = await spokenEnglishAccess(school)
+  return { name: school.name, code: school.code, branches: school.branches.map(b => b.label), paused: access.allowed ? undefined : messageFor(access, 'student') }
+}
+
 export async function lookupStudent(input: { branch: string; className: string; admissionNumber: string }): Promise<LookupResult | Fail> {
-  const q = parse(input)
+  const ls = await loginSchool()
+  if ('ok' in ls) return ls
+  const q = parse(input, ls.school)
   if (!q) return { ok: false, error: BAD_INPUT }
   if (await limited()) return { ok: false, error: 'Too many attempts. Please wait 10 minutes or ask your class teacher.' }
   const found = await matches(q)
@@ -138,7 +168,9 @@ export async function lookupStudent(input: { branch: string; className: string; 
 /** First login for a roll number: create the student with a new access code, sign them in, and
  *  return that code once so the app can show it to the student. */
 export async function registerStudent(input: { branch: string; className: string; admissionNumber: string; name: string }): Promise<{ ok: true; student: StudentProfile; accessCode: string } | Fail> {
-  const q = parse(input)
+  const ls = await loginSchool()
+  if ('ok' in ls) return ls
+  const q = parse(input, ls.school)
   if (!q) return { ok: false, error: BAD_INPUT }
   const name = typeof input?.name === 'string' ? cleanName(input.name) : ''
   if (!NAME_RE.test(name) || name.replace(/[^A-Za-z]/g, '').length < 2) return { ok: false, error: 'Please type your full name in English letters, e.g. Priya Kumari.' }
@@ -146,14 +178,16 @@ export async function registerStudent(input: { branch: string; className: string
   // Someone may have registered this roll number a moment ago: never create a second one.
   if ((await matches(q)).length) return { ok: false, error: 'This roll number is already registered in your class. Tap Continue again to find your name, or ask your class teacher.' }
   const payload = await getPayloadClient()
-  const { student: st, accessCode } = await createStudentWithCode(payload, { name, admissionNumber: q.adm, branch: q.branch as Student['branch'], className: q.className, active: true })
+  const { student: st, accessCode } = await createStudentWithCode(payload, { name, admissionNumber: q.adm, branch: q.branch as Student['branch'], className: q.className, active: true, school: ls.school.id })
   ;(await cookies()).set(STUDENT_COOKIE, signStudent(String(st.id), payload.secret), { ...COOKIE, maxAge: STUDENT_MAX_AGE })
-  return { ok: true, student: profileOf(st), accessCode }
+  return { ok: true, student: profileOf(st, ls.school), accessCode }
 }
 
 /** Returning login: the roll number alone only narrows it down — the access code proves it's really them. */
 export async function confirmStudent(input: { branch: string; className: string; admissionNumber: string; id: string; accessCode: string }): Promise<{ ok: true; student: StudentProfile } | Fail> {
-  const q = parse(input)
+  const ls = await loginSchool()
+  if ('ok' in ls) return ls
+  const q = parse(input, ls.school)
   if (!q || typeof input?.id !== 'string') return { ok: false, error: GENERIC }
   if (await limited()) return { ok: false, error: 'Too many attempts. Please wait 10 minutes or ask your class teacher.' }
   const code = normCode(input?.accessCode)
@@ -177,7 +211,7 @@ export async function confirmStudent(input: { branch: string; className: string;
   // Correct code: clear any failed-attempt history.
   if (match.failedLogins || match.lockedUntil) await payload.update({ collection: 'students', id: match.id, overrideAccess: true, data: { failedLogins: 0, lockedUntil: null } })
   ;(await cookies()).set(STUDENT_COOKIE, signStudent(String(match.id), payload.secret), { ...COOKIE, maxAge: STUDENT_MAX_AGE })
-  return { ok: true, student: profileOf(match as Student) }
+  return { ok: true, student: profileOf(match as Student, ls.school) }
 }
 
 async function currentStudent() {
@@ -186,12 +220,14 @@ async function currentStudent() {
   if (!sid) return null
   const st = await payload.findByID({ collection: 'students', id: sid, overrideAccess: true, depth: 0, disableErrors: true })
   if (!st || st.active === false) return null
-  return { payload, student: st }
+  const school = await schoolById(st.school)
+  if (!school || !school.active) return null
+  return { payload, student: st, school }
 }
 
 export async function studentMe(): Promise<StudentProfile | null> {
   const s = await currentStudent()
-  return s ? profileOf(s.student) : null
+  return s ? profileOf(s.student, s.school) : null
 }
 
 export async function studentLogout() {
@@ -202,10 +238,12 @@ export async function studentLogout() {
 export async function studentDashboard(): Promise<{ ok: true; assignments: AssignmentView[] } | Fail> {
   const s = await currentStudent()
   if (!s) return { ok: false, error: 'Your session has ended. Please log in again.' }
-  const { payload, student } = s
+  const { payload, student, school } = s
+  const access = await spokenEnglishAccess(school)
+  if (!access.allowed) return { ok: false, error: messageFor(access, 'student') }
   const { docs: assignments } = await payload.find({
     collection: 'assignments', overrideAccess: true, depth: 0, pagination: false, sort: '-createdAt',
-    where: { and: [{ status: { in: ['published', 'closed'] } }, { branches: { in: [student.branch] } }, { classes: { in: [student.className] } }] },
+    where: { and: [{ school: { equals: school.id } }, { status: { in: ['published', 'closed'] } }, { branches: { in: [student.branch] } }, { classes: { in: [student.className] } }] },
   })
   const { docs: subs } = await payload.find({
     collection: 'submissions', overrideAccess: true, depth: 0, pagination: false, sort: '-version',
@@ -231,11 +269,38 @@ export async function studentDashboard(): Promise<{ ok: true; assignments: Assig
 async function staffUser() {
   return currentStaffUser()
 }
+type StaffCtx = NonNullable<Awaited<ReturnType<typeof staffUser>>>
 const EXPIRED: Fail = { ok: false, error: 'Your session has expired. Please sign in again.' }
 
-export async function staffSession(): Promise<{ email: string } | null> {
+/** Limits a query to the teacher's own school, on top of each collection's own access rules. */
+const mine = (s: StaffCtx, where?: Where): Where => (where ? { and: [{ school: { equals: s.school.id } }, where] } : { school: { equals: s.school.id } })
+
+/** One record by id, only if it belongs to the teacher's school. */
+async function ownDoc<C extends 'assignments' | 'submissions'>(s: StaffCtx, collection: C, id: unknown) {
+  if (typeof id !== 'string' || !id || id.length > 100) return null
+  const { docs } = await s.payload.find({ collection, overrideAccess: false, user: s.user, depth: 0, limit: 1, where: mine(s, { id: { equals: id } }) })
+  return docs[0] ?? null
+}
+
+/**
+ * For anything that changes data: signed in, and Spoken English is in the school's plan.
+ * When it isn't, teachers can still look at everything (read-only) but can't change it.
+ */
+async function staffWriter(): Promise<StaffCtx | Fail> {
   const s = await staffUser()
-  return s ? { email: String(s.user.email) } : null
+  if (!s) return EXPIRED
+  const access = await spokenEnglishAccess(s.school)
+  if (!access.allowed) return { ok: false, error: messageFor(access, 'staff') }
+  return s
+}
+const isFail = (x: unknown): x is Fail => Boolean(x && typeof x === 'object' && (x as Fail).ok === false)
+
+export type StaffSessionInfo = { email: string; school: { name: string; code: string; branches: Branch[] }; locked?: string }
+export async function staffSession(): Promise<StaffSessionInfo | null> {
+  const s = await staffUser()
+  if (!s) return null
+  const access = await spokenEnglishAccess(s.school)
+  return { email: String(s.user.email), school: { name: s.school.name, code: s.school.code, branches: s.school.branches.map(b => b.label) }, locked: access.allowed ? undefined : messageFor(access, 'staff') }
 }
 
 export async function staffLogin(email: string, password: string): Promise<{ ok: true; email: string } | Fail> {
@@ -257,7 +322,7 @@ export type Overview = { students: number; published: number; videos: number; aw
 export async function staffOverview(): Promise<{ ok: true; data: Overview } | Fail> {
   const s = await staffUser()
   if (!s) return EXPIRED
-  const c = (collection: 'students' | 'assignments' | 'submissions', where?: object) => s.payload.count({ collection, overrideAccess: false, user: s.user, where: where as never }).then(r => r.totalDocs)
+  const c = (collection: 'students' | 'assignments' | 'submissions', where?: Where) => s.payload.count({ collection, overrideAccess: false, user: s.user, where: mine(s, where) }).then(r => r.totalDocs)
   const [students, published, videos, awaiting, accepted, rerecord] = await Promise.all([
     c('students', { active: { not_equals: false } }), c('assignments', { status: { equals: 'published' } }), c('submissions'),
     c('submissions', { status: { equals: 'submitted' } }), c('submissions', { status: { equals: 'accepted' } }), c('submissions', { status: { equals: 'rerecord' } }),
@@ -269,41 +334,42 @@ export type AdminAssignment = { id: string; title: string; week: string; deadlin
 export async function listAssignments(): Promise<{ ok: true; items: AdminAssignment[] } | Fail> {
   const s = await staffUser()
   if (!s) return EXPIRED
-  const { docs } = await s.payload.find({ collection: 'assignments', overrideAccess: false, user: s.user, depth: 0, pagination: false, sort: '-createdAt' })
-  return { ok: true, items: docs.map(a => ({ id: String(a.id), title: a.title, week: a.weekLabel || '', deadline: due(a.deadline), deadlineISO: a.deadline ?? undefined, status: a.status, branches: (a.branches ?? []).map(branchLabel), classes: a.classes ?? [], sentences: (a.sentences ?? []).map(x => x.text) })) }
+  const { docs } = await s.payload.find({ collection: 'assignments', overrideAccess: false, user: s.user, depth: 0, pagination: false, sort: '-createdAt', where: mine(s) })
+  return { ok: true, items: docs.map(a => ({ id: String(a.id), title: a.title, week: a.weekLabel || '', deadline: due(a.deadline), deadlineISO: a.deadline ?? undefined, status: a.status, branches: (a.branches ?? []).map(b => labelOf(s.school, b)), classes: a.classes ?? [], sentences: (a.sentences ?? []).map(x => x.text) })) }
 }
 
 export async function saveAssignment(input: { title: string; week: string; deadline: string; branches: string[]; classes: string[]; sentences: string[]; publish: boolean }): Promise<{ ok: true } | Fail> {
-  const s = await staffUser()
-  if (!s) return EXPIRED
+  const s = await staffWriter()
+  if (isFail(s)) return s
   const title = String(input?.title ?? '').trim().slice(0, 140)
   const sentences = (Array.isArray(input?.sentences) ? input.sentences : []).map(x => String(x).trim().slice(0, 300)).filter(Boolean)
-  const branches = (Array.isArray(input?.branches) ? input.branches : []).map(b => BRANCHES[b as Branch]).filter(Boolean)
+  const branches = (Array.isArray(input?.branches) ? input.branches : []).map(b => branchCode(s.school, b)).filter((b): b is string => Boolean(b)) as Student['branch'][]
   const classes = (Array.isArray(input?.classes) ? input.classes : []).filter(c => (CLASS_OPTIONS as readonly string[]).includes(c)) as Student['className'][]
   if (!title) return { ok: false, error: 'Add a title.' }
   if (!branches.length || !classes.length) return { ok: false, error: 'Choose at least one branch and one class.' }
   if (!sentences.length) return { ok: false, error: 'Add at least one sentence.' }
   const deadline = input?.deadline && !Number.isNaN(Date.parse(input.deadline)) ? new Date(`${input.deadline.slice(0, 10)}T23:59:00+05:30`).toISOString() : undefined
-  await s.payload.create({ collection: 'assignments', overrideAccess: false, user: s.user, data: { title, weekLabel: String(input?.week ?? '').trim().slice(0, 40) || undefined, branches, classes, deadline, status: input?.publish ? 'published' : 'draft', sentences: sentences.map(text => ({ text })) } })
+  await s.payload.create({ collection: 'assignments', overrideAccess: false, user: s.user, data: { school: s.school.id, title, weekLabel: String(input?.week ?? '').trim().slice(0, 40) || undefined, branches, classes, deadline, status: input?.publish ? 'published' : 'draft', sentences: sentences.map(text => ({ text })) } })
   return { ok: true }
 }
 
 export async function setAssignmentStatus(id: string, status: 'draft' | 'published' | 'closed'): Promise<{ ok: true } | Fail> {
-  const s = await staffUser()
-  if (!s) return EXPIRED
+  const s = await staffWriter()
+  if (isFail(s)) return s
   if (!['draft', 'published', 'closed'].includes(status)) return { ok: false, error: 'Unknown status.' }
+  if (!(await ownDoc(s, 'assignments', id))) return { ok: false, error: 'Assignment not found.' }
   await s.payload.update({ collection: 'assignments', id, overrideAccess: false, user: s.user, data: { status } })
   return { ok: true }
 }
 
 /** Deletes an assignment only when no student has submitted a video for it; otherwise it should be closed. */
 export async function deleteAssignment(id: string): Promise<{ ok: true } | Fail> {
-  const s = await staffUser()
-  if (!s) return EXPIRED
-  if (typeof id !== 'string' || !id) return { ok: false, error: 'Assignment not found.' }
-  const { totalDocs } = await s.payload.count({ collection: 'submissions', overrideAccess: false, user: s.user, where: { assignment: { equals: id } } })
+  const s = await staffWriter()
+  if (isFail(s)) return s
+  if (!(await ownDoc(s, 'assignments', id))) return { ok: false, error: 'Assignment not found.' }
+  const { totalDocs } = await s.payload.count({ collection: 'submissions', overrideAccess: false, user: s.user, where: mine(s, { assignment: { equals: id } }) })
   if (totalDocs > 0) return { ok: false, error: 'Students have already submitted videos for this assignment. Close it instead so their work is kept.' }
-  await s.payload.delete({ collection: 'assembly-entries', overrideAccess: false, user: s.user, where: { assignment: { equals: id } } })
+  await s.payload.delete({ collection: 'assembly-entries', overrideAccess: false, user: s.user, where: mine(s, { assignment: { equals: id } }) })
   await s.payload.delete({ collection: 'assignments', id, overrideAccess: false, user: s.user })
   return { ok: true }
 }
@@ -316,19 +382,19 @@ export type ReportRow = { id: string; name: string; admTail: string; got: number
 export async function classReport(branch: string, className: string, assignmentId?: string): Promise<{ ok: true; assignments: { id: string; title: string }[]; assignmentId?: string; rows: ReportRow[] } | Fail> {
   const s = await staffUser()
   if (!s) return EXPIRED
-  const b = BRANCHES[branch as Branch]
+  const b = branchCode(s.school, branch)
   const c = CLASS_OPTIONS.find(x => x === className)
   if (!b || !c) return { ok: false, error: 'Choose a branch and class.' }
   const opts = { overrideAccess: false as const, user: s.user, depth: 0, pagination: false as const }
-  const { docs: asg } = await s.payload.find({ collection: 'assignments', ...opts, sort: '-createdAt', where: { and: [{ status: { in: ['published', 'closed'] } }, { branches: { in: [b] } }, { classes: { in: [c] } }] } })
+  const { docs: asg } = await s.payload.find({ collection: 'assignments', ...opts, sort: '-createdAt', where: mine(s, { and: [{ status: { in: ['published', 'closed'] } }, { branches: { in: [b] } }, { classes: { in: [c] } }] }) })
   const a = asg.find(x => String(x.id) === assignmentId) ?? asg[0]
-  const { docs: students } = await s.payload.find({ collection: 'students', ...opts, sort: 'name', where: { and: [{ branch: { equals: b } }, { className: { equals: c } }, { active: { not_equals: false } }] }, select: { name: true, admissionNumber: true } })
+  const { docs: students } = await s.payload.find({ collection: 'students', ...opts, sort: 'name', where: mine(s, { and: [{ branch: { equals: b } }, { className: { equals: c } }, { active: { not_equals: false } }] }), select: { name: true, admissionNumber: true } })
   if (!a) return { ok: true, assignments: [], rows: students.map(st => ({ id: String(st.id), name: st.name, admTail: tail(st.admissionNumber), got: 0, acc: 0, n: 0, score: 0, rank: 1, missing: [], assembly: false })) }
   const ids = students.map(st => st.id)
   if (!ids.length) return { ok: true, assignments: asg.map(x => ({ id: String(x.id), title: x.title })), assignmentId: String(a.id), rows: [] }
   const [{ docs: subs }, { docs: asm }] = await Promise.all([
-    s.payload.find({ collection: 'submissions', ...opts, sort: '-version', where: { and: [{ assignment: { equals: a.id } }, { student: { in: ids } }] }, select: { student: true, sentenceId: true, status: true, version: true } }),
-    s.payload.find({ collection: 'assembly-entries', ...opts, where: { assignment: { equals: a.id } }, select: { student: true } }),
+    s.payload.find({ collection: 'submissions', ...opts, sort: '-version', where: mine(s, { and: [{ assignment: { equals: a.id } }, { student: { in: ids } }] }), select: { student: true, sentenceId: true, status: true, version: true } }),
+    s.payload.find({ collection: 'assembly-entries', ...opts, where: mine(s, { assignment: { equals: a.id } }), select: { student: true } }),
   ])
   const latest = new Map<string, string>()
   for (const sub of subs) { const k = `${idOf(sub.student)}:${sub.sentenceId}`; if (!latest.has(k)) latest.set(k, sub.status) }
@@ -345,14 +411,15 @@ export async function classReport(branch: string, className: string, assignmentI
 }
 
 export async function setAssembly(studentIds: string[], assignmentId: string, on: boolean): Promise<{ ok: true } | Fail> {
-  const s = await staffUser()
-  if (!s) return EXPIRED
+  const s = await staffWriter()
+  if (isFail(s)) return s
   const opts = { overrideAccess: false as const, user: s.user }
   const ids = (Array.isArray(studentIds) ? studentIds : []).map(String).slice(0, 200)
   if (!ids.length || typeof assignmentId !== 'string') return { ok: false, error: 'Nothing selected.' }
-  const where: Where = { and: [{ assignment: { equals: assignmentId } }, { student: { in: ids } }] }
+  const where: Where = mine(s, { and: [{ assignment: { equals: assignmentId } }, { student: { in: ids } }] })
   if (!on) { await s.payload.delete({ collection: 'assembly-entries', ...opts, where }); return { ok: true } }
-  const a = await s.payload.findByID({ collection: 'assignments', id: assignmentId, ...opts, depth: 0 })
+  const a = await ownDoc(s, 'assignments', assignmentId)
+  if (!a) return { ok: false, error: 'Assignment not found.' }
   const { docs: existing } = await s.payload.find({ collection: 'assembly-entries', ...opts, depth: 0, pagination: false, where, select: { student: true } })
   const have = new Set(existing.map(e => idOf(e.student)))
   const { docs: subs } = await s.payload.find({ collection: 'submissions', ...opts, depth: 0, pagination: false, where, select: { student: true, sentenceId: true } })
@@ -370,7 +437,7 @@ export async function reviewList(filter: 'submitted' | 'all'): Promise<{ ok: tru
   if (!s) return EXPIRED
   const { docs } = await s.payload.find({
     collection: 'submissions', overrideAccess: false, user: s.user, depth: 1, limit: 100, sort: filter === 'submitted' ? 'submittedAt' : '-submittedAt',
-    where: filter === 'submitted' ? { status: { equals: 'submitted' } } : undefined,
+    where: mine(s, filter === 'submitted' ? { status: { equals: 'submitted' } } : undefined),
     populate: { students: { name: true, admissionNumber: true, branch: true, className: true }, assignments: { title: true }, 'submission-videos': { key: true }, admins: { email: true }, 'staff-users': { email: true } },
   })
   return {
@@ -378,7 +445,7 @@ export async function reviewList(filter: 'submitted' | 'all'): Promise<{ ok: tru
     items: docs.map(d => {
       const st = typeof d.student === 'object' ? d.student : null
       return {
-        id: String(d.id), studentName: st?.name ?? 'Student', admTail: st ? tail(st.admissionNumber) : '', branch: branchLabel(st?.branch ?? ''), className: st?.className ?? '',
+        id: String(d.id), studentName: st?.name ?? 'Student', admTail: st ? tail(st.admissionNumber) : '', branch: labelOf(s.school, st?.branch ?? ''), className: st?.className ?? '',
         assignment: typeof d.assignment === 'object' ? d.assignment.title : '', sentence: d.sentenceText ?? '', version: d.version, status: ADMIN_STATUS[d.status] ?? 'Submitted',
         feedback: d.feedback ?? undefined, videoUrl: videoUrl(d.video), at: fmt(d.submittedAt), reviewedAt: fmt(d.reviewedAt),
         reviewer: d.reviewedByStaff && typeof d.reviewedByStaff === 'object' ? String(d.reviewedByStaff.email) : d.reviewedBy && typeof d.reviewedBy === 'object' ? String(d.reviewedBy.email) : undefined,
@@ -388,13 +455,13 @@ export async function reviewList(filter: 'submitted' | 'all'): Promise<{ ok: tru
 }
 
 export async function reviewSubmission(id: string, decision: 'accepted' | 'rerecord', feedback: string): Promise<{ ok: true } | Fail> {
-  const s = await staffUser()
-  if (!s) return EXPIRED
+  const s = await staffWriter()
+  if (isFail(s)) return s
   const fb = String(feedback ?? '').trim().slice(0, 1000)
   if (decision !== 'accepted' && decision !== 'rerecord') return { ok: false, error: 'Unknown decision.' }
   if (decision === 'rerecord' && !fb) return { ok: false, error: 'Please write feedback so the student knows what to improve.' }
   if (typeof id !== 'string' || !id) return { ok: false, error: 'Video not found.' }
-  const sub = await s.payload.findByID({ collection: 'submissions', id, overrideAccess: false, user: s.user, depth: 0, disableErrors: true })
+  const sub = await ownDoc(s, 'submissions', id)
   if (!sub) return { ok: false, error: 'Video not found.' }
   if (sub.status === 'replaced') return { ok: false, error: 'The student has recorded a newer version. Please review that one instead.' }
   const reviewer = s.user.collection === 'admins' ? { reviewedBy: s.user.id } : { reviewedByStaff: s.user.id }
@@ -457,6 +524,20 @@ function toClass(v: string): Student['className'] | undefined {
 // skipped, so re-sending the same file (or the browser's own retry) never creates duplicates
 // and never loses progress already saved.
 const IMPORT_CHUNK = 40
+
+/**
+ * The branch named in an import row, for this school: its name or code exactly, or — as
+ * before for "Laxmipur Branch" style values — the one branch whose name starts the same way.
+ */
+function importBranch(school: SchoolCtx, raw: string): string | null {
+  const v = raw.trim().toLowerCase()
+  if (!v) return null
+  const exact = school.branches.find(b => b.label.toLowerCase() === v || b.code === v)
+  if (exact) return exact.code
+  const head = v.slice(0, 3)
+  const near = school.branches.filter(b => b.label.toLowerCase().startsWith(head) || v.startsWith(b.label.toLowerCase()))
+  return near.length === 1 ? near[0].code : null
+}
 export type ImportChunk = { result: ImportResult; done: boolean; nextOffset: number; totalRows: number }
 
 /**
@@ -467,8 +548,8 @@ export type ImportChunk = { result: ImportResult; done: boolean; nextOffset: num
  * the previous call until done is true.
  */
 export async function importStudents(csv: string, offset = 0): Promise<{ ok: true } & ImportChunk | Fail> {
-  const s = await staffUser()
-  if (!s) return EXPIRED
+  const s = await staffWriter()
+  if (isFail(s)) return s
   if (typeof csv !== 'string' || !csv.trim()) return { ok: false, error: 'The file is empty.' }
   if (csv.length > 2_000_000) return { ok: false, error: 'The file is too large. Split it into smaller files.' }
   const rows = parseCsv(csv)
@@ -485,7 +566,7 @@ export async function importStudents(csv: string, offset = 0): Promise<{ ok: tru
   if (body.length > 3000) return { ok: false, error: 'Please import at most 3000 students at a time.' }
   const safeOffset = Number.isInteger(offset) && offset >= 0 && offset <= body.length ? offset : 0
 
-  const { docs: existing } = await s.payload.find({ collection: 'students', overrideAccess: false, user: s.user, depth: 0, pagination: false, select: { name: true, admissionNumber: true, branch: true, className: true, active: true } })
+  const { docs: existing } = await s.payload.find({ collection: 'students', overrideAccess: false, user: s.user, depth: 0, pagination: false, where: mine(s), select: { name: true, admissionNumber: true, branch: true, className: true, active: true } })
   const keyOf = (b: string, adm: string, name: string) => `${b}|${normRoll(adm)}|${name.trim().toLowerCase().replace(/\s+/g, ' ')}`
   const byKey = new Map(existing.map(d => [keyOf(d.branch, d.admissionNumber, d.name), d]))
   const result: ImportResult = { created: 0, updated: 0, unchanged: 0, errors: [], codes: [] }
@@ -498,11 +579,11 @@ export async function importStudents(csv: string, offset = 0): Promise<{ ok: tru
     const name = (r[iName] ?? '').trim().replace(/\s+/g, ' ').slice(0, 120)
     const adm = (r[iAdm] ?? '').trim().slice(0, 40)
     const bRaw = (r[iBranch] ?? '').trim().toLowerCase()
-    const branch = bRaw.startsWith('lax') ? 'laxmipur' : bRaw.startsWith('bmp') ? 'bmp' : null
+    const branch = importBranch(s.school, bRaw)
     const className = toClass(r[iClass] ?? '')
     const activeRaw = iActive >= 0 ? (r[iActive] ?? '').trim().toLowerCase() : ''
     const active = !['no', 'false', '0', 'inactive', 'left', 'n'].includes(activeRaw)
-    if (!name || !adm || !branch || !className) { if (result.errors.length < 50) result.errors.push(`Row ${line}: ${!name ? 'name' : !adm ? 'roll number' : !branch ? 'branch (use Laxmipur or BMP)' : 'class'} missing or not recognised.`); return }
+    if (!name || !adm || !branch || !className) { if (result.errors.length < 50) result.errors.push(`Row ${line}: ${!name ? 'name' : !adm ? 'roll number' : !branch ? `branch (use ${s.school.branches.map(x => x.label).join(' or ')})` : 'class'} missing or not recognised.`); return }
     const k = keyOf(branch, adm, name)
     const found = byKey.get(k)
     if (found) {
@@ -515,8 +596,8 @@ export async function importStudents(csv: string, offset = 0): Promise<{ ok: tru
       // Every student added this way gets their own access code, needed alongside the roll
       // number to log in. Collected into result.codes so the admin can print and hand them out.
       jobs.push(async () => {
-        const { accessCode } = await createStudentWithCode(s.payload, { name, admissionNumber: adm, branch, className, active }, opts)
-        result.codes.push({ name, admissionNumber: adm, branch: branch === 'bmp' ? 'BMP' : 'Laxmipur', className, accessCode })
+        const { accessCode } = await createStudentWithCode(s.payload, { name, admissionNumber: adm, branch, className, active, school: s.school.id }, opts)
+        result.codes.push({ name, admissionNumber: adm, branch: labelOf(s.school, branch), className, accessCode })
       })
     }
   })
@@ -535,8 +616,8 @@ export async function importStudents(csv: string, offset = 0): Promise<{ ok: tru
  * Teachers always review and edit before publishing — nothing is published automatically.
  */
 export async function suggestSentences(input: { className: string; count: number; theme?: string; exclude?: string[] }): Promise<{ ok: true; sentences: string[]; source: 'built-in' | 'google' } | Fail> {
-  const s = await staffUser()
-  if (!s) return EXPIRED
+  const s = await staffWriter()
+  if (isFail(s)) return s
   const className = CLASS_OPTIONS.find(c => c === input?.className)
   if (!className) return { ok: false, error: 'Please choose a class first.' }
   const count = Math.min(Math.max(Number(input?.count) || 5, 1), 10)

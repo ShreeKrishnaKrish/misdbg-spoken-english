@@ -1,7 +1,12 @@
+// =========================================================
+// iYUKNAVA · Spoken English · Developed by Shree Krishna Krish
+// =========================================================
 import 'server-only'
 
 import { cookies } from 'next/headers'
 import { getPayloadClient } from './payload'
+import { schoolIdOf } from './access'
+import { schoolById } from './school'
 
 const STAFF_COOKIE = 'mis-staff-session'
 const COOKIE = {
@@ -23,7 +28,10 @@ export async function currentStaffUser() {
   const { user } = await payload.auth({ headers: new Headers({ Authorization: `JWT ${token}` }) })
   if (!user || !STAFF_COLLECTIONS.includes(user.collection as never)) return null
   if (user.collection === 'staff-users' && (user as { active?: boolean }).active === false) return null
-  return { payload, user }
+  // Everything on /staff is for the person's own school, taken from their account on the server.
+  const school = await schoolById(schoolIdOf(user))
+  if (!school || !school.active) return null
+  return { payload, user, school }
 }
 
 export async function loginStaffUser(email: string, password: string) {
@@ -33,6 +41,8 @@ export async function loginStaffUser(email: string, password: string) {
       const result = await payload.login({ collection, data: { email, password } })
       if (!result.token || !result.user) continue
       if (collection === 'staff-users' && (result.user as { active?: boolean }).active === false) return null
+      const school = await schoolById(schoolIdOf(result.user as never))
+      if (!school || !school.active) return null
       ;(await cookies()).set(STAFF_COOKIE, result.token, { ...COOKIE, expires: result.exp ? new Date(result.exp * 1000) : undefined })
       return result.user
     } catch {

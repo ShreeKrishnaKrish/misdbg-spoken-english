@@ -1,5 +1,8 @@
+// =========================================================
+// iYUKNAVA · Spoken English · Developed by Shree Krishna Krish
+// =========================================================
 import type { CollectionConfig } from 'payload'
-import { adminOrOwnStudent, isAdmin } from '../lib/access'
+import { adminOnly, adminOrOwnStudent, adminOrStaff, inheritSchoolFromStudent, schoolField } from '../lib/access'
 
 // One document per recording attempt; the highest version per sentence is the current one.
 // When a student records again before review, the older attempt is marked 'replaced' so
@@ -8,9 +11,11 @@ export const Submissions: CollectionConfig = {
   slug: 'submissions',
   // Version history is not needed here and would double database writes.
   versions: false,
-  access: { create: isAdmin, read: adminOrOwnStudent, update: isAdmin, delete: isAdmin },
+  access: { create: adminOnly, read: adminOrOwnStudent, update: adminOrStaff, delete: adminOnly },
+  hooks: { beforeValidate: [inheritSchoolFromStudent] },
   admin: { useAsTitle: 'sentenceText', defaultColumns: ['sentenceText', 'student', 'version', 'status', 'submittedAt'], group: 'Practice' },
   fields: [
+    schoolField,
     { name: 'student', type: 'relationship', relationTo: 'students', required: true, index: true },
     { name: 'assignment', type: 'relationship', relationTo: 'assignments', required: true, index: true },
     { name: 'sentenceId', type: 'text', required: true, index: true },

@@ -1,6 +1,10 @@
+// =========================================================
+// iYUKNAVA · Spoken English · Developed by Shree Krishna Krish
+// =========================================================
 import 'server-only'
 import { headers } from 'next/headers'
 import { currentStaffUser } from '@/lib/staff-auth'
+import { isPlatformAdmin } from '@/lib/access'
 import { getPayloadClient } from '@/lib/payload'
 
 /**
@@ -13,7 +17,9 @@ type Row = { level: 'ok' | 'warn' | 'bad'; title: string; detail: string }
 
 export async function GET() {
   const session = await currentStaffUser()
-  if (!session) return new Response('Not allowed', { status: 403, headers: { 'Content-Type': 'text/plain' } })
+  // Shows platform-wide settings (storage, secrets), so only for iYUKNAVA platform admins and the
+  // default school's staff (Manas, as before) — never for other schools' teachers.
+  if (!session || !(isPlatformAdmin(session.user) || session.school.isDefault)) return new Response('Not allowed', { status: 403, headers: { 'Content-Type': 'text/plain' } })
   const h = await headers()
   const rows: Row[] = []
   const add = (level: Row['level'], title: string, detail: string) => rows.push({ level, title, detail })
@@ -49,9 +55,9 @@ export async function GET() {
   try {
     const payload = await getPayloadClient()
     const [admins, staff, locked] = await Promise.all([
-      payload.count({ collection: 'admins', overrideAccess: true }),
-      payload.count({ collection: 'staff-users', overrideAccess: true }),
-      payload.count({ collection: 'students', overrideAccess: true, where: { lockedUntil: { greater_than: new Date().toISOString() } } }),
+      payload.count({ collection: 'admins', overrideAccess: true, where: { school: { equals: session.school.id } } }),
+      payload.count({ collection: 'staff-users', overrideAccess: true, where: { school: { equals: session.school.id } } }),
+      payload.count({ collection: 'students', overrideAccess: true, where: { and: [{ school: { equals: session.school.id } }, { lockedUntil: { greater_than: new Date().toISOString() } }] } }),
     ])
     add(admins.totalDocs >= 2 ? 'ok' : 'warn', 'Admin accounts',
       `${admins.totalDocs} admin${admins.totalDocs === 1 ? '' : 's'}, ${staff.totalDocs} teacher account${staff.totalDocs === 1 ? '' : 's'}.` +
@@ -64,6 +70,8 @@ export async function GET() {
   // --- Cookies / sessions ---
   add('ok', 'Session cookies', 'Sign-in cookies are httpOnly and SameSite=Lax, and Secure in production, so scripts and other sites cannot read them.')
   add('ok', 'Separate teacher and student sessions', 'A student session can never be used to open /staff or /admin.')
+  add('ok', 'Schools kept apart', 'Every record belongs to one school. Teachers and admins only ever reach their own school, and the school always comes from their account on the server.')
+  add('ok', 'Teacher accounts cannot use the database API', 'Teacher logins work only through the /staff screens. The /api address refuses them, so a teacher cannot list, change or delete records directly.')
 
   // --- Data handling ---
   add('ok', 'Accepted recordings deleted', 'Once a teacher accepts a video it is deleted from storage; scores and feedback are kept.')

@@ -1,22 +1,44 @@
+/* =========================================================
+   iYUKNAVA · Spoken English · Developed by Shree Krishna Krish
+   ========================================================= */
 .footer {
   width: 100%;
-  padding: 20px;
-  background: #ffffff;
-  color: #7184AF;
+  padding: 22px 16px 26px;
+  background: linear-gradient(180deg, #ffffff, #F3F7FE);
+  color: #5B6B8C;
   text-align: center;
-  font-size: 13px;
-  border-top: 1px solid #E2EAF7;
+  border-top: 2px solid #E2EAF7;
 }
 
-.footer p {
-  margin: 5px 0;
+.footer p { margin: 0; }
+
+.footer-part {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  color: #7184AF;
 }
 
-.footer strong {
-  color: #3979F6;
-  font-weight: 600;
+.footer-brand {
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: .08em;
+  line-height: 1.2;
+  background: linear-gradient(90deg, #101A35, #3979F6 45%, #C8961E 60%, #101A35);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: iyk-shine 6s linear infinite;
 }
 
-.footer strong:hover {
-  color: #2563EB;
+.footer-dev {
+  font-size: 12px;
+  margin-top: 2px !important;
 }
+
+.footer-dev strong { color: #3979F6; font-weight: 700; }
+
+@keyframes iyk-shine { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .footer-brand { animation: none; } }

@@ -1,23 +1,29 @@
 'use client'
+// =========================================================
+// iYUKNAVA · Spoken English · Developed by Shree Krishna Krish
+// =========================================================
 
 import { useEffect, useState } from 'react'
 import {
   classReport, deleteAssignment, importStudents, suggestSentences, listAssignments, reviewList, reviewSubmission, saveAssignment, setAssembly, setAssignmentStatus,
   staffLogin, staffLogout, staffOverview, staffSession,
-  type AdminAssignment, type ImportResult, type Overview, type ReportRow, type ReviewItem,
+  type AdminAssignment, type StaffSessionInfo, type ImportResult, type Overview, type ReportRow, type ReviewItem,
 } from '../actions'
 import { CLASSES, Badge, Btn, Logo } from './ui'
 import { THEMES } from '@/lib/sentence-bank'
 import { MicButton } from './MicInput'
 
-// MIS Spoken English admin dashboard (desktop/tablet). Every action re-checks the admin session on the server.
+// Spoken English staff dashboard (desktop/tablet). Every action re-checks the session on the server.
+// It always shows the signed-in person's own school; branches come from that school's settings.
 
 type Tab = 'Overview' | 'Submissions' | 'Assignments' | 'Video Review' | 'Students'
 const TABS: Tab[] = ['Overview', 'Submissions', 'Assignments', 'Video Review', 'Students']
-const CSV_TEMPLATE = 'Name,Roll Number,Branch,Class\nAarav Kumar,1,Laxmipur,Class 6\nPriya Singh,12,BMP,Class 3\n'
+const csvTemplate = (b: string[]) => `Name,Roll Number,Branch,Class\nAarav Kumar,1,${b[0] ?? 'Main'},Class 6\nPriya Singh,12,${b[1] ?? b[0] ?? 'Main'},Class 3\n`
 
-function Dashboard() {
+function Dashboard({ onSchool }: { onSchool: (s: StaffSessionInfo['school'] | null) => void }) {
   const [staff, setStaff] = useState<string | null>(null)
+  const [info, setInfo] = useState<StaffSessionInfo | null>(null)
+  const branches = info?.school.branches ?? []
   const [checked, setChecked] = useState(false)
   const [cred, setCred] = useState({ email: '', password: '' })
   const [authErr, setAuthErr] = useState('')
@@ -27,14 +33,14 @@ function Dashboard() {
   const [stats, setStats] = useState<Overview | null>(null)
   const [recent, setRecent] = useState<ReviewItem[]>([])
   const [items, setItems] = useState<AdminAssignment[]>([])
-  const [filter, setFilter] = useState({ branch: 'Laxmipur', cls: 'Class 1', assignmentId: '' })
+  const [filter, setFilter] = useState({ branch: '', cls: 'Class 1', assignmentId: '' })
   const [report, setReport] = useState<{ assignments: { id: string; title: string }[]; assignmentId?: string; rows: ReportRow[] } | null>(null)
   const [sortBy, setSortBy] = useState<'rank' | 'name'>('rank')
   const [queueFilter, setQueueFilter] = useState<'submitted' | 'all'>('submitted')
   const [queue, setQueue] = useState<ReviewItem[]>([])
   const [sel, setSel] = useState<string>()
   const [fb, setFb] = useState('')
-  const [draft, setDraft] = useState({ title: '', week: '', deadline: '', branches: ['Laxmipur'] as string[], classes: [] as string[], sentences: [''] })
+  const [draft, setDraft] = useState({ title: '', week: '', deadline: '', branches: [] as string[], classes: [] as string[], sentences: [''] })
   const [loading, setLoading] = useState(false)
   const [importing, setImporting] = useState(false)
   const [aiBusy, setAiBusy] = useState(false)
@@ -59,7 +65,12 @@ function Dashboard() {
   const loadReport = () => { setLoading(true); classReport(filter.branch, filter.cls, filter.assignmentId || undefined).then(r => { const g = guard(r); if (g) setReport(g) }).finally(() => setLoading(false)) }
   const loadQueue = () => { setLoading(true); reviewList(queueFilter).then(r => { const g = guard(r); if (g) setQueue(g.items) }).finally(() => setLoading(false)) }
 
-  useEffect(() => { staffSession().then(s => s && setStaff(s.email)).catch(() => {}).finally(() => setChecked(true)) }, [])
+  // The school (name, branches, plan lock) always comes from the server for the signed-in person.
+  const applySession = (s: StaffSessionInfo | null) => {
+    setInfo(s); setStaff(s?.email ?? null); onSchool(s?.school ?? null)
+    if (s) { const first = s.school.branches[0] ?? ''; setFilter(f => ({ ...f, branch: s.school.branches.includes(f.branch) ? f.branch : first })); setDraft(d => ({ ...d, branches: d.branches.length ? d.branches.filter(b => s.school.branches.includes(b)) : first ? [first] : [] })) }
+  }
+  useEffect(() => { staffSession().then(applySession).catch(() => {}).finally(() => setChecked(true)) }, [])
   useEffect(() => {
     if (!staff) return
     if (tab === 'Overview' || tab === 'Students') loadOverview()
@@ -67,13 +78,13 @@ function Dashboard() {
     if (tab === 'Video Review') loadQueue()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staff, tab, queueFilter])
-  useEffect(() => { if (staff && tab === 'Submissions') loadReport() /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [staff, tab, filter.branch, filter.cls, filter.assignmentId])
+  useEffect(() => { if (staff && filter.branch && tab === 'Submissions') loadReport() /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [staff, tab, filter.branch, filter.cls, filter.assignmentId])
 
   const signIn = async () => {
     setBusy(true); setAuthErr('')
     const r = await staffLogin(cred.email, cred.password).catch(() => ({ ok: false as const, error: 'Could not reach the server.' }))
     setBusy(false)
-    if (r.ok) { setStaff(r.email); setCred({ email: '', password: '' }) } else setAuthErr(r.error)
+    if (r.ok) { setCred({ email: '', password: '' }); applySession(await staffSession().catch(() => null)) } else setAuthErr(r.error)
   }
 
   if (!checked) return <p className="p-16 text-center text-muted">Loading…</p>
@@ -139,7 +150,7 @@ function Dashboard() {
     } finally { setImporting(false) }
   }
   const downloadTemplate = () => {
-    const url = URL.createObjectURL(new Blob([CSV_TEMPLATE], { type: 'text/csv' }))
+    const url = URL.createObjectURL(new Blob([csvTemplate(branches)], { type: 'text/csv' }))
     const link = document.createElement('a'); link.href = url; link.download = 'students-template.csv'; link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -170,12 +181,13 @@ function Dashboard() {
   const kpi: [string, number | undefined][] = [['Active students', stats?.students], ['Published', stats?.published], ['Videos submitted', stats?.videos], ['Awaiting review', stats?.awaiting], ['Accepted', stats?.accepted], ['Re-record', stats?.rerecord]]
 
   return <div className="grid min-h-[calc(100vh-4.5rem)] md:grid-cols-[15rem_1fr]">
-    <aside className="bg-gradient-to-b from-navy to-navy2 p-4 text-white/80"><Logo dark />
+    <aside className="bg-gradient-to-b from-navy to-navy2 p-4 text-white/80"><Logo dark school={info?.school} />
       <nav className="mt-8 space-y-1">{TABS.map(t => <button key={t} onClick={() => { setTab(t); setMsg(null) }} className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold ${tab === t ? 'bg-brand text-white shadow-[0_4px_0_#2a5fd0]' : 'hover:bg-white/10'}`}>{t}{t === 'Video Review' && !!stats?.awaiting && <span className="rounded-full bg-cyan px-2 text-xs text-navy">{stats.awaiting}</span>}</button>)}</nav>
       <p className="mt-8 truncate px-3 text-xs text-white/50">{staff}</p>
-      <button onClick={() => { staffLogout().finally(() => setStaff(null)) }} className="min-h-11 px-3 text-sm text-white/60">Sign out</button></aside>
+      <button onClick={() => { staffLogout().finally(() => applySession(null)) }} className="min-h-11 px-3 text-sm text-white/60">Sign out</button></aside>
     <section className="min-w-0 space-y-6 p-6">
       <h1 className="text-2xl font-black">{tab}</h1>
+      {info?.locked && <div role="status" className="rounded-2xl border-2 border-warn/50 bg-warn/10 p-4 text-sm"><p className="font-black text-navy">🔒 Read-only: Spoken English is locked for {info.school.name}</p><p className="mt-1 text-ink">{info.locked}</p><p className="mt-1 text-muted">You can still see every assignment, report and video. Publishing, reviewing and importing come back as soon as the plan includes Spoken English.</p></div>}
       {msg && <p role="status" className={`rounded-xl p-3 text-sm font-semibold ${msg.ok ? 'bg-ok/15 text-ok' : 'bg-err/10 text-err'}`}>{msg.text}</p>}
 
       {tab === 'Overview' && <>
@@ -190,7 +202,7 @@ function Dashboard() {
         <div className={`${panel} min-w-0 overflow-x-auto p-0`}>
           <div className="space-y-3 border-b border-line p-5">
             <div className="flex flex-wrap gap-2">
-              <select aria-label="Branch" className={`${inp} w-auto`} value={filter.branch} onChange={e => setFilter({ ...filter, branch: e.target.value, assignmentId: '' })}><option>Laxmipur</option><option>BMP</option></select>
+              <select aria-label="Branch" className={`${inp} w-auto`} value={filter.branch} onChange={e => setFilter({ ...filter, branch: e.target.value, assignmentId: '' })}>{branches.map(b => <option key={b}>{b}</option>)}</select>
               <select aria-label="Class" className={`${inp} w-auto`} value={filter.cls} onChange={e => setFilter({ ...filter, cls: e.target.value, assignmentId: '' })}>{CLASSES.map(c => <option key={c}>{c}</option>)}</select>
               {!!report?.assignments.length && <select aria-label="Assignment" className={`${inp} w-auto`} value={report.assignmentId} onChange={e => setFilter({ ...filter, assignmentId: e.target.value })}>{report.assignments.map(a => <option key={a.id} value={a.id}>{a.title}</option>)}</select>}
             </div>
@@ -230,7 +242,7 @@ function Dashboard() {
           <div className="grid grid-cols-2 gap-2"><input className={inp} placeholder="Week label, e.g. Week 1" value={draft.week} onChange={e => setDraft({ ...draft, week: e.target.value })} />
             <input className={inp} type="date" aria-label="Deadline" value={draft.deadline} onChange={e => setDraft({ ...draft, deadline: e.target.value })} /></div>
           <p className="text-xs font-bold uppercase text-muted">Branches</p>
-          <div className="flex flex-wrap gap-2">{['Laxmipur', 'BMP'].map(b => <button key={b} className={pill(draft.branches.includes(b))} onClick={() => setDraft({ ...draft, branches: toggle(draft.branches, b) })}>{b}</button>)}</div>
+          <div className="flex flex-wrap gap-2">{branches.map(b => <button key={b} className={pill(draft.branches.includes(b))} onClick={() => setDraft({ ...draft, branches: toggle(draft.branches, b) })}>{b}</button>)}</div>
           <p className="text-xs font-bold uppercase text-muted">Classes</p>
           <div className="flex flex-wrap gap-2">{CLASSES.map(c => <button key={c} className={pill(draft.classes.includes(c))} onClick={() => setDraft({ ...draft, classes: toggle(draft.classes, c) })}>{c}</button>)}
             <button className="min-h-10 px-2 text-sm font-semibold text-brand" onClick={() => setDraft({ ...draft, classes: draft.classes.length === CLASSES.length ? [] : [...CLASSES] })}>{draft.classes.length === CLASSES.length ? 'Clear' : 'All classes'}</button></div>
@@ -273,7 +285,7 @@ function Dashboard() {
           <p className="text-sm text-muted">Each student needs their roll number <b>and</b> a 4-digit access code to log in — a roll number alone is not enough, so a classmate can't open someone else's account. Students who register themselves (first login: school, class, roll number, name) are given a code on screen automatically. Fix a wrong name, roll number or code in <b>/admin → Students</b>.</p>
           <p className="pt-2 font-bold">Optional: add a whole class from Excel / CSV</p>
           <ol className="list-decimal space-y-1 pl-5 text-sm text-muted">
-            <li>Keep four columns: <b>Name</b>, <b>Roll Number</b>, <b>Branch</b> (Laxmipur or BMP) and <b>Class</b> (Nursery, LKG, UKG, Class 1 … Class 10, or just 1–10).</li>
+            <li>Keep four columns: <b>Name</b>, <b>Roll Number</b>, <b>Branch</b> ({branches.join(' or ') || 'your branch'}) and <b>Class</b> (Nursery, LKG, UKG, Class 1 … Class 10, or just 1–10).</li>
             <li>Save it as <b>CSV</b> and choose the file below. Every student added this way gets their own access code too — shown below the import result, with a button to download and print them.</li>
           </ol>
           <div className="flex flex-wrap gap-2">
@@ -327,13 +339,15 @@ function Dashboard() {
 }
 
 export default function AdminApp() {
+  // The signed-in person's school, shown in the top bar too (Manas sees "MIS Spoken English" as before).
+  const [school, setSchool] = useState<StaffSessionInfo['school'] | null>(null)
   return (
     <main className="min-h-screen bg-bg font-sans text-ink">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-white px-6 py-3">
-        <Logo />
+        <Logo school={school} />
         <span className="rounded-full bg-navy px-3 py-1 text-xs font-bold tracking-wider text-white">ADMIN</span>
       </header>
-      <Dashboard />
+      <Dashboard onSchool={setSchool} />
     </main>
   )
 }

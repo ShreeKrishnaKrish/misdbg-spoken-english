@@ -68,6 +68,7 @@ export interface Config {
   };
   blocks: {};
   collections: {
+    schools: School;
     admins: Admin;
     'staff-users': StaffUser;
     students: Student;
@@ -83,6 +84,7 @@ export interface Config {
   };
   collectionsJoins: {};
   collectionsSelect: {
+    schools: SchoolsSelect<false> | SchoolsSelect<true>;
     admins: AdminsSelect<false> | AdminsSelect<true>;
     'staff-users': StaffUsersSelect<false> | StaffUsersSelect<true>;
     students: StudentsSelect<false> | StudentsSelect<true>;
@@ -153,10 +155,72 @@ export interface StaffUserAuthOperations {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "schools".
+ */
+export interface School {
+  id: string;
+  name: string;
+  /**
+   * Short code, e.g. MIS. Students of this school can use the link  /?school=CODE  on the shared address.
+   */
+  code: string;
+  /**
+   * Off = nobody from this school can sign in. No data is deleted.
+   */
+  active?: boolean | null;
+  /**
+   * Used when the address names no school. Exactly one school (Manas) should have this.
+   */
+  isDefault?: boolean | null;
+  /**
+   * Addresses that always mean this school, e.g. mis.iyuknava.com
+   */
+  hosts?:
+    | {
+        host: string;
+        id?: string | null;
+      }[]
+    | null;
+  /**
+   * The school's branches as students will see them.
+   */
+  branches: {
+    code: 'laxmipur' | 'bmp' | 'b1' | 'b2' | 'b3' | 'b4' | 'b5' | 'b6' | 'b7' | 'b8';
+    label: string;
+    id?: string | null;
+  }[];
+  /**
+   * The school's ID in the iYUKNAVA staff portal. Used to check that Spoken English is in its plan.
+   */
+  portalSchoolId?: string | null;
+  createdBy?:
+    | ({
+        relationTo: 'admins';
+        value: string | Admin;
+      } | null)
+    | ({
+        relationTo: 'staff-users';
+        value: string | StaffUser;
+      } | null);
+  updatedBy?:
+    | ({
+        relationTo: 'admins';
+        value: string | Admin;
+      } | null)
+    | ({
+        relationTo: 'staff-users';
+        value: string | StaffUser;
+      } | null);
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "admins".
  */
 export interface Admin {
   id: string;
+  school?: (string | null) | School;
   createdBy?:
     | ({
         relationTo: 'admins';
@@ -203,6 +267,7 @@ export interface Admin {
  */
 export interface StaffUser {
   id: string;
+  school?: (string | null) | School;
   name: string;
   active: boolean;
   createdBy?:
@@ -249,6 +314,7 @@ export interface StaffUser {
  */
 export interface Student {
   id: string;
+  school?: (string | null) | School;
   name: string;
   admissionNumber: string;
   /**
@@ -263,7 +329,7 @@ export interface Student {
    * Set automatically after 3 wrong access codes. Clear this field to unlock the student now.
    */
   lockedUntil?: string | null;
-  branch: 'laxmipur' | 'bmp';
+  branch: 'laxmipur' | 'bmp' | 'b1' | 'b2' | 'b3' | 'b4' | 'b5' | 'b6' | 'b7' | 'b8';
   className:
     | 'Nursery'
     | 'LKG'
@@ -309,9 +375,10 @@ export interface Student {
  */
 export interface Assignment {
   id: string;
+  school?: (string | null) | School;
   title: string;
   weekLabel?: string | null;
-  branches: ('laxmipur' | 'bmp')[];
+  branches: ('laxmipur' | 'bmp' | 'b1' | 'b2' | 'b3' | 'b4' | 'b5' | 'b6' | 'b7' | 'b8')[];
   classes: (
     | 'Nursery'
     | 'LKG'
@@ -364,6 +431,7 @@ export interface Assignment {
  */
 export interface Submission {
   id: string;
+  school?: (string | null) | School;
   student: string | Student;
   assignment: string | Assignment;
   sentenceId: string;
@@ -406,6 +474,7 @@ export interface Submission {
  */
 export interface SubmissionVideo {
   id: string;
+  school?: (string | null) | School;
   student: string | Student;
   /**
    * Location of the private file in storage.
@@ -443,6 +512,7 @@ export interface SubmissionVideo {
  */
 export interface AssemblyEntry {
   id: string;
+  school?: (string | null) | School;
   student: string | Student;
   assignment: string | Assignment;
   sentences?: string | null;
@@ -491,6 +561,10 @@ export interface PayloadKv {
 export interface PayloadLockedDocument {
   id: string;
   document?:
+    | ({
+        relationTo: 'schools';
+        value: string | School;
+      } | null)
     | ({
         relationTo: 'admins';
         value: string | Admin;
@@ -605,9 +679,38 @@ export interface PayloadLlmInstruction {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "schools_select".
+ */
+export interface SchoolsSelect<T extends boolean = true> {
+  name?: T;
+  code?: T;
+  active?: T;
+  isDefault?: T;
+  hosts?:
+    | T
+    | {
+        host?: T;
+        id?: T;
+      };
+  branches?:
+    | T
+    | {
+        code?: T;
+        label?: T;
+        id?: T;
+      };
+  portalSchoolId?: T;
+  createdBy?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "admins_select".
  */
 export interface AdminsSelect<T extends boolean = true> {
+  school?: T;
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;
@@ -633,6 +736,7 @@ export interface AdminsSelect<T extends boolean = true> {
  * via the `definition` "staff-users_select".
  */
 export interface StaffUsersSelect<T extends boolean = true> {
+  school?: T;
   name?: T;
   active?: T;
   createdBy?: T;
@@ -660,6 +764,7 @@ export interface StaffUsersSelect<T extends boolean = true> {
  * via the `definition` "students_select".
  */
 export interface StudentsSelect<T extends boolean = true> {
+  school?: T;
   name?: T;
   admissionNumber?: T;
   accessCode?: T;
@@ -678,6 +783,7 @@ export interface StudentsSelect<T extends boolean = true> {
  * via the `definition` "assignments_select".
  */
 export interface AssignmentsSelect<T extends boolean = true> {
+  school?: T;
   title?: T;
   weekLabel?: T;
   branches?: T;
@@ -701,6 +807,7 @@ export interface AssignmentsSelect<T extends boolean = true> {
  * via the `definition` "submissions_select".
  */
 export interface SubmissionsSelect<T extends boolean = true> {
+  school?: T;
   student?: T;
   assignment?: T;
   sentenceId?: T;
@@ -723,6 +830,7 @@ export interface SubmissionsSelect<T extends boolean = true> {
  * via the `definition` "submission-videos_select".
  */
 export interface SubmissionVideosSelect<T extends boolean = true> {
+  school?: T;
   student?: T;
   key?: T;
   mimeType?: T;
@@ -737,6 +845,7 @@ export interface SubmissionVideosSelect<T extends boolean = true> {
  * via the `definition` "assembly-entries_select".
  */
 export interface AssemblyEntriesSelect<T extends boolean = true> {
+  school?: T;
   student?: T;
   assignment?: T;
   sentences?: T;
@@ -829,7 +938,14 @@ export interface CollectionQueryWidget {
   data?: {
     title?: string | null;
     relatedCollection:
-      'admins' | 'staff-users' | 'students' | 'assignments' | 'submissions' | 'submission-videos' | 'assembly-entries';
+      | 'schools'
+      | 'admins'
+      | 'staff-users'
+      | 'students'
+      | 'assignments'
+      | 'submissions'
+      | 'submission-videos'
+      | 'assembly-entries';
     where?:
       | {
           [k: string]: unknown;
@@ -853,6 +969,7 @@ export interface ActivityWidget {
   data?: {
     excludedCollections?:
       | (
+          | 'schools'
           | 'admins'
           | 'staff-users'
           | 'students'

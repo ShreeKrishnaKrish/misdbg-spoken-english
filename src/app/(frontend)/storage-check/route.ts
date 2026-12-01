@@ -1,6 +1,10 @@
+// =========================================================
+// iYUKNAVA · Spoken English · Developed by Shree Krishna Krish
+// =========================================================
 import 'server-only'
 import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { currentStaffUser } from '@/lib/staff-auth'
+import { isPlatformAdmin } from '@/lib/access'
 import { bucketConsoleUrl, storageUsage } from '@/lib/storage'
 
 // Diagnostic page for admins: tries one small write to the configured storage bucket, from the
@@ -14,7 +18,9 @@ type Line = { ok: boolean; label: string; detail?: string }
 
 export async function GET() {
   const session = await currentStaffUser()
-  if (!session) return new Response('Not allowed', { status: 403, headers: { 'Content-Type': 'text/plain' } })
+  // Shows platform-wide settings (storage, secrets), so only for iYUKNAVA platform admins and the
+  // default school's staff (Manas, as before) — never for other schools' teachers.
+  if (!session || !(isPlatformAdmin(session.user) || session.school.isDefault)) return new Response('Not allowed', { status: 403, headers: { 'Content-Type': 'text/plain' } })
 
   const lines: Line[] = []
   const check = (ok: boolean, label: string, detail?: string) => { lines.push({ ok, label, detail }) }

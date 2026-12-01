@@ -1,3 +1,6 @@
+// =========================================================
+// iYUKNAVA · Spoken English · Developed by Shree Krishna Krish
+// =========================================================
 // Shared design primitives for the MIS Spoken English student app and admin dashboard.
 import type { SStatus } from '../actions'
 
@@ -22,7 +25,7 @@ export const Btn = ({ children, onClick, v = 'p', disabled, className = '' }: { 
 export function LogoMark({ size = 'size-11' }: { size?: string }) {
   const bubble = 'M18 22h70a14 14 0 0114 14v38a14 14 0 01-14 14H50l-20 18 4-18H18A14 14 0 014 74V36a14 14 0 0114-14z'
   return (
-    <svg viewBox="0 0 120 120" className={`${size} shrink-0`} aria-label="MIS Spoken English logo">
+    <svg viewBox="0 0 120 120" className={`${size} shrink-0`} aria-label="Spoken English logo">
       <defs><linearGradient id="lmg" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#5a8ff9" /><stop offset="1" stopColor="#2a5fd0" /></linearGradient></defs>
       <path d={bubble} transform="translate(0 6)" fill="#172544" />
       <path d={bubble} fill="url(#lmg)" stroke="#101A35" strokeWidth="4" strokeLinejoin="round" />
@@ -34,13 +37,14 @@ export function LogoMark({ size = 'size-11' }: { size?: string }) {
   )
 }
 
-export function Logo({ dark }: { dark?: boolean }) {
+/** The app name with the school's own name under it (e.g. "MIS Spoken English" / MANAS INTERNATIONAL SCHOOL). */
+export function Logo({ dark, school }: { dark?: boolean; school?: { name: string; code: string } | null }) {
   return (
     <div className="flex items-center gap-2.5">
       <LogoMark />
       <div className="leading-tight">
-        <div className={`text-base font-extrabold tracking-tight ${dark ? 'text-white' : 'text-navy'}`}>MIS Spoken English</div>
-        <div className={`text-[0.55rem] font-bold tracking-[0.14em] ${dark ? 'text-cyan' : 'text-muted'}`}>MANAS INTERNATIONAL SCHOOL</div>
+        <div className={`text-base font-extrabold tracking-tight ${dark ? 'text-white' : 'text-navy'}`}>{school ? `${school.code} ` : ''}Spoken English</div>
+        <div className={`text-[0.55rem] font-bold tracking-[0.14em] ${dark ? 'text-cyan' : 'text-muted'}`}>{school ? school.name.toUpperCase() : 'iYUKNAVA'}</div>
       </div>
     </div>
   )

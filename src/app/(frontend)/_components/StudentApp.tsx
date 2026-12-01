@@ -1,18 +1,23 @@
 'use client'
+// =========================================================
+// iYUKNAVA · Spoken English · Developed by Shree Krishna Krish
+// =========================================================
 
 import { useEffect, useRef, useState } from 'react'
 import {
   confirmStudent, lookupStudent, registerStudent, studentDashboard, studentLogout, studentMe,
-  type AssignmentView, type SentenceView, type StudentMatch, type StudentProfile,
+  type AssignmentView, type SchoolInfo, type SentenceView, type StudentMatch, type StudentProfile,
 } from '../actions'
 import { SECTIONS, CLASSES, Badge, Btn, BELL, MIC, LOOK, Icon, LogoMark, Logo, Ring } from './ui'
 import DailyGames, { playedToday } from './DailyGames'
 
-// MIS Spoken English student app (installable on Android). Every action is verified on the server.
+// Spoken English student app (installable on Android). Every action is verified on the server.
+// The school's name and branches come from the server (see page.tsx).
 
 type Screen = 'splash' | 'login' | 'home' | 'practice' | 'history' | 'progress' | 'profile' | 'alerts' | 'games'
 
-export default function StudentApp() {
+export default function StudentApp({ school }: { school: SchoolInfo | null }) {
+  const branches = school?.branches ?? []
   const [screen, setScreen] = useState<Screen>('splash')
   const [me, setMe] = useState<StudentProfile | null>(null)
   const [assignments, setAssignments] = useState<AssignmentView[]>([])
@@ -129,7 +134,7 @@ export default function StudentApp() {
   }
   const openCam = async () => {
     setCamErr('')
-    if (!navigator.mediaDevices?.getUserMedia) return setCamErr('This browser cannot open the camera. Please use Chrome or the MIS English app.')
+    if (!navigator.mediaDevices?.getUserMedia) return setCamErr('This browser cannot open the camera. Please use Chrome or the Spoken English app.')
     try {
       streamRef.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 640 } }, audio: true })
       setRec('live')
@@ -144,7 +149,7 @@ export default function StudentApp() {
       : undefined
     let r: MediaRecorder
     try { r = new MediaRecorder(streamRef.current, { mimeType, videoBitsPerSecond: 900_000, audioBitsPerSecond: 64_000 }) }
-    catch { try { r = new MediaRecorder(streamRef.current) } catch { setCamErr('Recording is not supported in this browser. Please update Chrome or use the MIS English app.'); return } }
+    catch { try { r = new MediaRecorder(streamRef.current) } catch { setCamErr('Recording is not supported in this browser. Please update Chrome or use the Spoken English app.'); return } }
     r.ondataavailable = e => { if (e.data.size) chunks.current.push(e.data) }
     r.onstop = () => {
       const type = (r.mimeType || mimeType || 'video/webm').split(';')[0]
@@ -236,7 +241,7 @@ export default function StudentApp() {
   const card = 'rounded-3xl border border-line bg-white p-4 shadow-[0_4px_0_#e5eaf3,0_16px_32px_-22px_rgba(16,26,53,.4)]'
   const step = (n: number, t: string) => <p className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted"><span className="grid size-5 place-items-center rounded-full bg-brand text-[0.65rem] text-white">{n}</span>{t}</p>
   const chip = (on: boolean) => `min-h-12 rounded-2xl border text-sm font-bold transition active:scale-95 ${on ? 'border-brand bg-brand text-white shadow-[0_3px_0_#2a5fd0]' : 'border-line bg-white text-ink shadow-[0_3px_0_#e5eaf3] hover:border-brand/40'}`
-  const footer = <p className="border-t border-line pt-4 text-center text-[0.62rem] font-bold tracking-[0.22em] text-muted">MANAS INTERNATIONAL SCHOOL, DARBHANGA</p>
+  const footer = <p className="border-t border-line pt-4 text-center text-[0.62rem] font-bold tracking-[0.22em] text-muted">{school?.name === 'Manas International School' ? 'MANAS INTERNATIONAL SCHOOL, DARBHANGA' : (school?.name ?? '').toUpperCase()}</p>
   const navItems: [Screen, string, string][] = [['home', 'Home', 'M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z'], ['history', 'My Videos', 'M4 6h11v12H4zM15 10l5-3v10l-5-3'], ['progress', 'Progress', 'M4 20V10M10 20V4M16 20v-7M22 20H2'], ['profile', 'Profile', 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-7 8-7s8 3 8 7']]
 
   return (
@@ -257,7 +262,7 @@ export default function StudentApp() {
           </div>}
 
           {screen === 'login' && (newCode ? <div className="space-y-5">
-            <Logo />
+            <Logo school={school} />
             <div className="space-y-3 rounded-3xl border-2 border-brand bg-brand/5 p-5 text-center">
               <p className="text-xs font-bold uppercase tracking-wider text-brand">Your access code</p>
               <p className="text-5xl font-black tracking-[0.25em] text-navy">{newCode}</p>
@@ -265,9 +270,10 @@ export default function StudentApp() {
             </div>
             <Btn onClick={() => { setNewCode(''); loadDash(); setScreen('home') }} className="w-full">I've written it down — Continue →</Btn>
           </div> : <div className="space-y-5">
-            <Logo />
+            <Logo school={school} />
             <div><h1 className="text-[1.75rem] font-extrabold text-navy">Student Login</h1><p className="text-sm text-muted">Quick steps to start practising.</p></div>
-            <div>{step(1, 'My school')}<div className="grid grid-cols-2 gap-2">{['Laxmipur', 'BMP'].map(b => <button key={b} className={chip(form.branch === b)} onClick={() => { setForm({ ...form, branch: b }); resetFound() }}>{b}</button>)}</div></div>
+            {school?.paused && <p role="status" className="rounded-2xl border border-warn/40 bg-warn/10 p-3 text-sm font-semibold text-navy">{school.paused}</p>}
+            <div>{step(1, 'My school')}<div className="grid grid-cols-2 gap-2">{branches.map(b => <button key={b} className={chip(form.branch === b)} onClick={() => { setForm({ ...form, branch: b }); resetFound() }}>{b}</button>)}</div></div>
             <div>{step(2, 'My class')}<div className="grid grid-cols-4 gap-2">{CLASSES.map(c => <button key={c} className={chip(form.cls === c)} onClick={() => { setForm({ ...form, cls: c }); resetFound() }}>{c.replace('Class ', '')}</button>)}</div></div>
             {SECTIONS.length > 1 && <div>{step(0, 'My section')}<div className="grid grid-cols-4 gap-2">{SECTIONS.map(c => <button key={c} className={chip(form.section === c)} onClick={() => setForm({ ...form, section: c })}>{c}</button>)}</div></div>}
             <div className="space-y-2">{step(3, 'My roll number')}
@@ -301,7 +307,7 @@ export default function StudentApp() {
           </div>)}
 
           {screen === 'home' && <div className="space-y-5">
-            <div className="flex items-center justify-between"><Logo /><div className="flex items-center gap-2">
+            <div className="flex items-center justify-between"><Logo school={school} /><div className="flex items-center gap-2">
               <button onClick={openAlerts} aria-label={`Notifications${unseen.length ? `, ${unseen.length} new` : ''}`} className="relative grid size-11 place-items-center rounded-full border border-line bg-white text-navy shadow-[0_3px_0_#e5eaf3] transition active:translate-y-0.5 active:shadow-none">
                 <span className={unseen.length ? 'animate-[wiggle_1s_ease-in-out_infinite]' : ''}><Icon d={BELL} /></span>
                 {unseen.length > 0 && <span className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full bg-err px-1 text-[0.65rem] font-extrabold text-white ring-2 ring-white">{unseen.length}</span>}
